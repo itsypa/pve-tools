@@ -100,6 +100,32 @@ test_config_special_chars() {
   assert_eq "1" "$(grep -c '^webhook=' "$PT_CONFIG")" "仍然只有一行"
 }
 
+test_state_separate_from_config() {
+  state_set mirror tuna
+  state_set sysctl_profile vm
+  assert_eq "tuna" "$(state_get mirror)" "状态写入后可读"
+  assert_file_contains "$PT_STATE" "mirror=tuna" "状态落在 state.conf"
+  assert_eq "0" "$(grep -c '^mirror=' "$PT_CONFIG" 2>/dev/null || true)" "state 不写入 config.conf"
+  assert_eq "vm" "$(state_get sysctl_profile)" "多个键共存"
+  # 旧版本兼容：config.conf 中的状态键仍可读取
+  cfg_set legacy_key legacy-value
+  assert_eq "legacy-value" "$(state_get legacy_key)" "兼容旧位置"
+  # 新值优先级高于旧位置
+  state_set legacy_key new-value
+  assert_eq "new-value" "$(state_get legacy_key)" "state 优先"
+}
+
+test_state_write_respects_dry_run() {
+  state_set dry_key before
+  cfg_set dry_cfg before
+  PT_DRY_RUN=1
+  state_set dry_key after
+  cfg_set dry_cfg after
+  PT_DRY_RUN=0
+  assert_eq "before" "$(state_get dry_key)" "dry-run 不写 state.conf"
+  assert_eq "before" "$(cfg_get dry_cfg)" "dry-run 不写 config.conf"
+}
+
 test_confirm_flags() {
   PT_ASSUME_YES=1
   confirm "test" n

@@ -1120,6 +1120,10 @@ mon_exporters_install_node() {
     ui_note "可手动下载后放到 $(pt_path /usr/local/bin)/node_exporter"
     return 0
   fi
+  if ((PT_DRY_RUN)); then
+    ui_note "[dry-run] 将下载 node_exporter v${ver:-$MON_NODE_EXPORTER_VERSION} 到 $(pt_path /usr/local/bin) 并创建 systemd 单元"
+    return 0
+  fi
   have curl || {
     error "需要 curl 才能下载，请先安装 curl"
     return 1

@@ -55,7 +55,7 @@
 | 存储/虚机/备份 | — | 全生命周期管理 |
 | 监控告警 | — | Webhook/Telegram/邮件 + systemd 定时巡检 |
 | 安全加固 | — | SSH 自校验加固、fail2ban、TOTP、auditd、弱项扫描 |
-| 测试 | 不可测（二进制） | 71 项 Bash 测试 + Mock + ShellCheck |
+| 测试 | 不可测（二进制） | 83 项 Bash 测试 + Mock + ShellCheck |
 
 > 说明：上表基于 `pve-source` 的公开说明与常见用法整理；如对方后续新增功能，欢迎提交 PR 对齐。
 
@@ -64,7 +64,7 @@
 ### 安装到系统
 
 ```bash
-git clone https://github.com/<your-name>/pve-tools.git
+git clone <你的仓库地址> pve-tools
 cd pve-tools
 sudo ./install.sh
 
@@ -317,7 +317,7 @@ systemctl list-timers 'pve-tools-*'
 
 ## 配置
 
-配置文件 `/etc/pve-tools/config.conf`（安装时从 `config.example.conf` 生成），键值格式，无需重启。
+配置文件 `/etc/pve-tools/config.conf`（安装时从 `config.example.conf` 生成），键值格式，无需重启。工具自身的运行状态（当前镜像、优化方案、SSH 加固状态等）保存在 `/etc/pve-tools/state.conf`，由程序自动维护。
 
 ```bash
 pve-tools config show

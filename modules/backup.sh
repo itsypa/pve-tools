@@ -136,15 +136,27 @@ backup_job_remove() {
   write_file "$BACKUP_CONF" "$content" 600
 }
 
+# pvesm status 的 --content 过滤在旧版本可能不支持，失败时回退到全量列表
+backup_pvesm_status() {
+  have pvesm || return 1
+  local out
+  out="$(pvesm status --content backup 2>/dev/null)" || out=""
+  if [ -z "$out" ]; then
+    out="$(pvesm status 2>/dev/null)" || return 1
+  fi
+  printf '%s' "$out"
+}
+
 backup_storage_exists() {
-  local name="$1"
-  have pvesm || return 0
-  pvesm status --content backup 2>/dev/null | awk -v n="$name" 'NR > 1 && $1 == n { f = 1 } END { exit !f }'
+  local name="$1" out
+  out="$(backup_pvesm_status)" || return 0
+  printf '%s\n' "$out" | awk -v n="$name" 'NR > 1 && $1 == n { f = 1 } END { exit !f }'
 }
 
 backup_storage_names() {
-  have pvesm || return 0
-  pvesm status --content backup 2>/dev/null | awk 'NR > 1 && $1 != "" { print $1 }'
+  local out
+  out="$(backup_pvesm_status)" || return 0
+  printf '%s\n' "$out" | awk 'NR > 1 && $1 != "" { print $1 }'
 }
 
 # ---------------------------------------------------------------------------
@@ -188,7 +200,11 @@ backup_files_rows() {
 backup_all_ids() {
   {
     if have qm; then
-      qm list 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ { print $1 }'
+      qm list 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ { print $1 }' | while IFS= read -r id; do
+        # 模板不能直接 vzdump，跳过（template: 1）；< /dev/null 避免抢走循环的 stdin
+        if qm config "$id" </dev/null 2>/dev/null | grep -q '^template: 1'; then continue; fi
+        printf '%s\n' "$id"
+      done
     fi
     if have pct; then
       pct list 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ { print $1 }'
@@ -321,8 +337,8 @@ backup_job_usage() {
 
   job del <名称>                        删除任务（需确认）
 
-说明：选项同时支持 key=value 形式（如 mode=snapshot、keep=7），便于入口脚本把
-      --xxx 当作全局开关时使用；也可把选项放在 -- 之后传入。
+说明：模块参数可直接传递；同时兼容 key=value 形式（如 mode=snapshot、keep=7），
+      便于脚本拼接参数。
 
 示例：
   pve-tools backup job add daily-all all local --mode snapshot --compress zstd --keep 7
@@ -1022,11 +1038,11 @@ backup_pbs_status() {
     return 1
   fi
   local out
-  out="$(pvesm status --content backup 2>/dev/null)" || {
+  out="$(backup_pvesm_status)" || {
     error "pvesm status 执行失败"
     return 1
   }
-  ui_section "支持 backup 内容的存储（pvesm status --content backup）"
+  ui_section "可用备份存储（pvesm status）"
   if [ -z "$out" ] || [ "$(printf '%s\n' "$out" | grep -c .)" -le 1 ]; then
     warn "没有启用 backup 内容的存储"
     ui_note "可先用 pve-tools backup pbs 查看接入指引"

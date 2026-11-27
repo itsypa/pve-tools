@@ -148,7 +148,7 @@ config_is_secret_key() {
   return 1
 }
 
-# 有效值：monitor_* -> monitor.conf；其余 config.conf 优先，其次 state.conf，最后默认值
+# 有效值：monitor_* -> monitor.conf；其余 state.conf 优先，其次 config.conf，最后默认值
 config_value() {
   local key="$1" def="${2:-}" v=""
   if config_is_monitor_key "$key"; then
@@ -156,13 +156,7 @@ config_value() {
     printf '%s' "${v:-$def}"
     return 0
   fi
-  v="$(cfg_get "$key" "")"
-  if [ -z "$v" ]; then
-    v="$(
-      PT_CONFIG="$PT_STATE"
-      cfg_get "$key" ""
-    )"
-  fi
+  v="$(state_get "$key" "")"
   printf '%s' "${v:-$def}"
 }
 
@@ -177,10 +171,10 @@ config_source_of() {
     fi
     return 0
   fi
-  if [ -f "$PT_CONFIG" ] && grep -q "^${key}=" "$PT_CONFIG" 2>/dev/null; then
-    printf 'config'
-  elif [ -f "$PT_STATE" ] && grep -q "^${key}=" "$PT_STATE" 2>/dev/null; then
+  if [ -f "$PT_STATE" ] && grep -q "^${key}=" "$PT_STATE" 2>/dev/null; then
     printf 'state'
+  elif [ -f "$PT_CONFIG" ] && grep -q "^${key}=" "$PT_CONFIG" 2>/dev/null; then
+    printf 'config'
   else
     printf 'default'
   fi

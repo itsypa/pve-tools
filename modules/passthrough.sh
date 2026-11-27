@@ -214,7 +214,7 @@ passthrough_vfio_ids() {
 passthrough_vfio_write() {
   local ids="$1" content
   if [ -z "$ids" ]; then
-    warn "没有要绑定的设备 ID"
+    passthrough_vfio_clear || return 1
     return 0
   fi
   content="options vfio-pci ids=${ids}"
@@ -223,6 +223,33 @@ passthrough_vfio_write() {
     run update-initramfs -u -k all || warn "initramfs 更新失败"
   fi
   ok "vfio 绑定已更新：$ids"
+}
+
+# 清空本工具的 vfio 受管块（解除最后一个设备时使用）
+passthrough_vfio_clear() {
+  [ -f "$PT_VFIO_CONF" ] || return 0
+  if ! grep -q 'pve-tools:vfio' "$PT_VFIO_CONF" 2>/dev/null; then
+    warn "没有由本工具管理的 vfio 配置"
+    return 0
+  fi
+  if ((PT_DRY_RUN)); then
+    printf '  %s[dry-run]%s 从 %s 移除 vfio 受管块\n' "$C_DIM" "$C_RESET" "$PT_VFIO_CONF" >&2
+    return 0
+  fi
+  local tmp
+  tmp="$(mktemp "${TMPDIR:-/tmp}/pve-tools.XXXXXX")" || return 1
+  awk '
+    $0=="# >>> pve-tools:vfio >>>" {skip=1; next}
+    $0=="# <<< pve-tools:vfio <<<" {skip=0; next}
+    !skip {print}
+  ' "$PT_VFIO_CONF" >"$tmp"
+  backup_file "$PT_VFIO_CONF" >/dev/null 2>&1 || true
+  cat "$tmp" >"$PT_VFIO_CONF"
+  rm -f "$tmp"
+  if ((!PT_DRY_RUN)) && have update-initramfs; then
+    run update-initramfs -u -k all || warn "initramfs 更新失败"
+  fi
+  ok "已清空 vfio 绑定"
 }
 
 passthrough_bind() {

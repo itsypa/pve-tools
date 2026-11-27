@@ -9,6 +9,7 @@ source "$HERE/lib.sh"
 test_setup() {
   # shellcheck source=../modules/sources.sh
   source "$PROJECT_ROOT/modules/sources.sh"
+  mock ceph 'echo "ceph version 18.2.4 (e7b3a3c) reef (stable)"'
 }
 
 APT_DIR_REL="etc/apt/sources.list.d"
@@ -115,6 +116,23 @@ test_status_json() {
   PT_JSON=0
   assert_json "$out" "sources status JSON 合法"
   assert_contains "$out" '"nag_removed"' "包含弹窗状态字段"
+}
+
+test_render_official_mirror() {
+  local out
+  out="$(sources_render_pve_list official bookworm)"
+  assert_contains "$out" "http://download.proxmox.com/debian/pve bookworm pve-no-subscription" "官方 PVE 源路径"
+  out="$(sources_render_pve_sources official bookworm)"
+  assert_contains "$out" "URIs: http://download.proxmox.com/debian/pve" "官方 deb822 路径"
+  out="$(sources_render_debian_sources official bookworm)"
+  assert_contains "$out" "URIs: http://deb.debian.org/debian" "官方 Debian 源"
+  assert_contains "$out" "URIs: http://security.debian.org/debian-security" "官方安全源"
+  out="$(sources_render_ceph_list official bookworm reef)"
+  assert_contains "$out" "http://download.proxmox.com/debian/ceph-reef" "官方 Ceph 源"
+}
+
+test_ceph_release_detection() {
+  assert_eq "reef" "$(sources_default_ceph_release)" "从 ceph --version 识别代号"
 }
 
 test_main

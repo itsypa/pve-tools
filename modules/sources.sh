@@ -45,26 +45,67 @@ sources_components() {
   esac
 }
 
+# 镜像路径：官方源与镜像站的布局不同，必须分别处理
+sources_pve_url() {
+  local mirror="$1" base="${MIRROR_BASE[$1]:-}"
+  [ -n "$base" ] || return 1
+  if [ "$mirror" = "official" ]; then
+    printf '%s/debian/pve' "$base"
+  else
+    printf '%s/proxmox/debian/pve' "$base"
+  fi
+}
+
+sources_ceph_url() {
+  local mirror="$1" release="$2" base="${MIRROR_BASE[$1]:-}"
+  [ -n "$base" ] || return 1
+  if [ "$mirror" = "official" ]; then
+    printf '%s/debian/ceph-%s' "$base" "$release"
+  else
+    printf '%s/proxmox/debian/ceph-%s' "$base" "$release"
+  fi
+}
+
+sources_debian_url() {
+  local mirror="$1" base="${MIRROR_BASE[$1]:-}"
+  [ -n "$base" ] || return 1
+  if [ "$mirror" = "official" ]; then
+    printf 'http://deb.debian.org/debian'
+  else
+    printf '%s/debian' "$base"
+  fi
+}
+
+sources_debian_security_url() {
+  local mirror="$1" base="${MIRROR_BASE[$1]:-}"
+  [ -n "$base" ] || return 1
+  if [ "$mirror" = "official" ]; then
+    printf 'http://security.debian.org/debian-security'
+  else
+    printf '%s/debian-security' "$base"
+  fi
+}
+
 # 生成 PVE 仓库（legacy .list）
 sources_render_pve_list() {
-  local mirror="$1" suite="$2" base="${MIRROR_BASE[$1]:-}"
-  [ -n "$base" ] || return 1
+  local mirror="$1" suite="$2" url
+  url="$(sources_pve_url "$mirror")" || return 1
   cat <<EOF
 # 由 pve-tools 生成：PVE 社区源（无订阅）
 # 镜像：${MIRROR_NAME[$mirror]:-$mirror}
-deb ${base}/proxmox/debian/pve ${suite} pve-no-subscription
+deb ${url} ${suite} pve-no-subscription
 EOF
 }
 
 # 生成 PVE 仓库（deb822 .sources）
 sources_render_pve_sources() {
-  local mirror="$1" suite="$2" base="${MIRROR_BASE[$1]:-}"
-  [ -n "$base" ] || return 1
+  local mirror="$1" suite="$2" url
+  url="$(sources_pve_url "$mirror")" || return 1
   cat <<EOF
 # 由 pve-tools 生成：PVE 社区源（无订阅）
 # 镜像：${MIRROR_NAME[$mirror]:-$mirror}
 Types: deb
-URIs: ${base}/proxmox/debian/pve
+URIs: ${url}
 Suites: ${suite}
 Components: pve-no-subscription
 EOF
@@ -80,57 +121,59 @@ EOF
 
 # 生成 Debian 仓库（legacy .list）
 sources_render_debian_list() {
-  local mirror="$1" suite="$2" base="${MIRROR_BASE[$1]:-}" comps
-  [ -n "$base" ] || return 1
+  local mirror="$1" suite="$2" comps url sec
+  url="$(sources_debian_url "$mirror")" || return 1
+  sec="$(sources_debian_security_url "$mirror")" || return 1
   comps="$(sources_components "$suite")"
   cat <<EOF
 # 由 pve-tools 生成：Debian 系统源
 # 镜像：${MIRROR_NAME[$mirror]:-$mirror}
-deb ${base}/debian ${suite} ${comps}
-deb ${base}/debian ${suite}-updates ${comps}
-deb ${base}/debian ${suite}-backports ${comps}
-deb ${base}/debian-security ${suite}-security ${comps}
+deb ${url} ${suite} ${comps}
+deb ${url} ${suite}-updates ${comps}
+deb ${url} ${suite}-backports ${comps}
+deb ${sec} ${suite}-security ${comps}
 EOF
 }
 
 # 生成 Debian 仓库（deb822 .sources）
 sources_render_debian_sources() {
-  local mirror="$1" suite="$2" base="${MIRROR_BASE[$1]:-}" comps
-  [ -n "$base" ] || return 1
+  local mirror="$1" suite="$2" comps url sec
+  url="$(sources_debian_url "$mirror")" || return 1
+  sec="$(sources_debian_security_url "$mirror")" || return 1
   comps="$(sources_components "$suite")"
   cat <<EOF
 # 由 pve-tools 生成：Debian 系统源
 # 镜像：${MIRROR_NAME[$mirror]:-$mirror}
 Types: deb
-URIs: ${base}/debian
+URIs: ${url}
 Suites: ${suite} ${suite}-updates ${suite}-backports
 Components: ${comps}
 
 Types: deb
-URIs: ${base}/debian-security
+URIs: ${sec}
 Suites: ${suite}-security
 Components: ${comps}
 EOF
 }
 
 sources_render_ceph_list() {
-  local mirror="$1" suite="$2" release="$3" base="${MIRROR_BASE[$1]:-}"
-  [ -n "$base" ] || return 1
+  local mirror="$1" suite="$2" release="$3" url
+  url="$(sources_ceph_url "$mirror" "$release")" || return 1
   cat <<EOF
 # 由 pve-tools 生成：Ceph ${release} 仓库
 # 镜像：${MIRROR_NAME[$mirror]:-$mirror}
-deb ${base}/proxmox/debian/ceph-${release} ${suite} main
+deb ${url} ${suite} main
 EOF
 }
 
 sources_render_ceph_sources() {
-  local mirror="$1" suite="$2" release="$3" base="${MIRROR_BASE[$1]:-}"
-  [ -n "$base" ] || return 1
+  local mirror="$1" suite="$2" release="$3" url
+  url="$(sources_ceph_url "$mirror" "$release")" || return 1
   cat <<EOF
 # 由 pve-tools 生成：Ceph ${release} 仓库
 # 镜像：${MIRROR_NAME[$mirror]:-$mirror}
 Types: deb
-URIs: ${base}/proxmox/debian/ceph-${release}
+URIs: ${url}
 Suites: ${suite}
 Components: main
 EOF
@@ -163,7 +206,8 @@ sources_ceph_format() {
 sources_default_ceph_release() {
   local v=""
   if have ceph; then
-    v="$(ceph --version 2>/dev/null | sed -n 's/.*(\([a-z]*\)).*/\1/p' | head -n1)"
+    # 形如：ceph version 18.2.4 (...) reef (stable)，取代号而不是末尾的 stable
+    v="$(ceph --version 2>/dev/null | grep -oE '\b(pacific|quincy|reef|squid)\b' | head -n1)"
   fi
   if [ -z "$v" ]; then
     case "$(pve_major)" in

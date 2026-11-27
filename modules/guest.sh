@@ -176,7 +176,11 @@ guest_rows_pvesh() {
   local json node obj
   json="$(guest_pvesh_json)" || return 1
   node="$(guest_node_name)"
-  printf '%s' "$json" | tr -d '\n\r' | sed 's/},{/}\n{/g' | while IFS= read -r obj; do
+  # 末尾补换行：read 在最后一行无换行时不会进入循环体，会丢掉最后一个对象
+  {
+    printf '%s' "$json" | tr -d '\n\r' | sed 's/},{/}\n{/g'
+    printf '\n'
+  } | while IFS= read -r obj; do
     local rid kind id name status mem disk up tpl gnode
     rid="$(guest_json_field "$obj" id)" || continue
     kind="${rid%%/*}"

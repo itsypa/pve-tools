@@ -43,7 +43,9 @@ pve-tools (入口)
 | `backup_file` / `restore_file` / `list_backups` | 备份与恢复 |
 | `jstr` / `jnum` / `jbool` / `json_escape` | JSON 片段构造 |
 | `print_table` | 接收 TSV，自动对齐（优先 `column`） |
-| `cfg_get` / `cfg_set` / `state_get` / `state_set` | `config.conf` / `state.conf` 读写（不 source） |
+| `kv_get` / `kv_set` | 任意 key=value 文件读写（不 source） |
+| `cfg_get` / `cfg_set` | `config.conf`：用户可调参数 |
+| `state_get` / `state_set` | `state.conf`：工具运行状态（兼容读取旧 `config.conf`） |
 
 ## 3. 模块契约
 

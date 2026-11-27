@@ -84,7 +84,11 @@ menu_choice() {
   if [ -z "$choice" ]; then
     case "$ans" in
       q | Q | quit | exit | 返回 | 0) MENU_KEY="q" ;;
-      *) warn "无效选择：$ans" ;;
+      *)
+        warn "无效选择：$ans"
+        MENU_KEY=""
+        MENU_LABEL=""
+        ;;
     esac
     return 0
   fi

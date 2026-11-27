@@ -8,7 +8,7 @@ VERSION="1.0.0"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST_DIR="${PVE_TOOLS_INSTALL_DIR:-/usr/local/lib/pve-tools}"
 BIN_DIR="${PVE_TOOLS_BIN_DIR:-/usr/local/sbin}"
-CONF_DIR="/etc/pve-tools"
+CONF_DIR="${PVE_TOOLS_CONF_DIR:-/etc/pve-tools}"
 
 color() {
   if [ -t 1 ]; then printf '\033[%sm' "$1"; fi
@@ -41,6 +41,7 @@ $APP_NAME 安装器 v$VERSION
 环境变量:
   PVE_TOOLS_INSTALL_DIR  安装目录
   PVE_TOOLS_BIN_DIR      可执行链接目录
+  PVE_TOOLS_CONF_DIR     配置目录（默认 /etc/pve-tools，便于测试/便携）
 EOF
 }
 
@@ -86,7 +87,7 @@ do_install() {
     ok "已创建默认配置 $CONF_DIR/config.conf"
   fi
 
-  ln -sfn "$DEST_DIR/pve-tools" "$BIN_DIR/$APP_NAME"
+  ln -sfn "$DEST_DIR/pve-tools" "$BIN_DIR/$APP_NAME" || die "创建符号链接失败：$BIN_DIR/$APP_NAME"
   chmod 700 "$CONF_DIR" 2>/dev/null || true
 
   ok "安装完成"
@@ -112,14 +113,16 @@ do_uninstall() {
     rm -f "/etc/systemd/system/$unit"
   done
   systemctl daemon-reload >/dev/null 2>&1 || true
-  rm -rf /usr/local/lib/pve-tools 2>/dev/null || true
+  rm -f /etc/apt/apt.conf.d/99pve-tools* 2>/dev/null || true
   [ "$removed" -eq 1 ] && ok "已卸载 $APP_NAME" || warn "未发现安装"
   printf '  配置目录 %s 与备份 /var/backups/pve-tools 已保留，如需彻底清理请手动删除。\n' "$CONF_DIR"
 }
 
 do_status() {
+  local target=""
   if [ -e "$BIN_DIR/$APP_NAME" ]; then
-    printf '  可执行：%s -> %s\n' "$BIN_DIR/$APP_NAME" "$(readlink -f "$BIN_DIR/$APP_NAME" 2>/dev/null || true)"
+    target="$(readlink -f "$BIN_DIR/$APP_NAME" 2>/dev/null || readlink "$BIN_DIR/$APP_NAME" 2>/dev/null || true)"
+    printf '  可执行：%s -> %s\n' "$BIN_DIR/$APP_NAME" "${target:-未知}"
   else
     printf '  可执行：未安装\n'
   fi
@@ -137,8 +140,9 @@ while (( $# )); do
     --status) ACTION="status" ;;
     --prefix)
       shift
-      DEST_DIR="${1:-}/lib/pve-tools"
-      BIN_DIR="${1:-}/sbin"
+      [ -n "${1:-}" ] || die "--prefix 需要一个非空目录，例如 --prefix /opt"
+      DEST_DIR="${1%/}/lib/pve-tools"
+      BIN_DIR="${1%/}/sbin"
       ;;
     -h | --help) usage; exit 0 ;;
     *) die "未知参数：$1（--help 查看帮助）" ;;

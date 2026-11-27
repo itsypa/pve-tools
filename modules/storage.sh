@@ -734,8 +734,8 @@ cifs   --server <地址> --share <共享名> [--username u] [--password p]
 dir    --path <本地目录> [--shared] [--mkdir] [--is-mountpoint]
 zfspool --pool <池/数据集> [--mountpoint <路径>]
 
-说明：选项同时支持 key=value 形式（如 server=10.0.0.5），适合入口脚本把 --xxx
-      当作全局开关时使用；也可把选项放在 -- 之后传入。
+说明：模块参数可直接传递；同时兼容 key=value 形式（如 server=10.0.0.5），
+      便于脚本拼接参数。
 
 示例：
   pve-tools storage add nfs nfs-backup --server 10.0.0.5 --export /data/backup --content backup
@@ -751,7 +751,7 @@ storage_add() {
   fi
   shift 2 || true
 
-  local server="" export="" share="" path="" content="" nodes="" options=""
+  local server="" export_path="" share="" path="" content="" nodes="" options=""
   local pool="" mountpoint="" username="" password="" domain="" smbversion=""
   local shared=0 disable=0 mkdir=0 is_mountpoint=0
   local key val
@@ -760,8 +760,8 @@ storage_add() {
     case "$1" in
       --server) shift; server="${1:-}" ;;
       --server=*) server="${1#*=}" ;;
-      --export) shift; export="${1:-}" ;;
-      --export=*) export="${1#*=}" ;;
+      --export) shift; export_path="${1:-}" ;;
+      --export=*) export_path="${1#*=}" ;;
       --share) shift; share="${1:-}" ;;
       --share=*) share="${1#*=}" ;;
       --path) shift; path="${1:-}" ;;
@@ -790,12 +790,12 @@ storage_add() {
       --is-mountpoint) is_mountpoint=1 ;;
       --dry-run | -n) : ;;
       *=*)
-        # 兼容 key=value 形式（入口脚本会把 --xxx 当作全局开关，见 usage 说明）
+        # 兼容 key=value 形式，便于脚本拼接参数
         key="${1%%=*}"
         val="${1#*=}"
         case "$key" in
           server) server="$val" ;;
-          export) export="$val" ;;
+          export) export_path="$val" ;;
           share) share="$val" ;;
           path) path="$val" ;;
           content) content="$val" ;;
@@ -839,7 +839,7 @@ storage_add() {
   case "$type" in
     nfs)
       [ -n "$server" ] || die "nfs 需要 --server <地址>"
-      [ -n "$export" ] || die "nfs 需要 --export <导出路径>"
+      [ -n "$export_path" ] || die "nfs 需要 --export <导出路径>"
       ;;
     cifs)
       [ -n "$server" ] || die "cifs 需要 --server <地址>"
@@ -868,7 +868,7 @@ storage_add() {
   local -a cmd=(pvesm add "$type" "$name")
   case "$type" in
     nfs)
-      cmd+=(--server "$server" --export "$export")
+      cmd+=(--server "$server" --export "$export_path")
       [ -n "$options" ] && cmd+=(--options "$options")
       ;;
     cifs)
@@ -896,7 +896,7 @@ storage_add() {
   ui_section "添加存储"
   ui_kv "类型 / ID" "${type} / ${name}"
   case "$type" in
-    nfs) ui_kv "服务器" "$server"; ui_kv "导出" "$export" ;;
+    nfs) ui_kv "服务器" "$server"; ui_kv "导出" "$export_path" ;;
     cifs) ui_kv "服务器" "$server"; ui_kv "共享" "$share" ;;
     dir) ui_kv "目录" "$path" ;;
     zfspool) ui_kv "池" "$pool" ;;

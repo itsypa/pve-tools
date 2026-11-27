@@ -214,8 +214,21 @@ net_bridge_add() {
 }
 
 net_bridge_del() {
-  local name="$1"
+  local name="$1" risky=0 typed
   [ -n "$name" ] || die "用法：network bridge del <名称>"
+  # 管理网桥/默认路由所在的网桥，删除后 apply 会直接失联，要求输入名称确认
+  if [ "$name" = "vmbr0" ]; then risky=1; fi
+  if ip route show default 2>/dev/null | grep -qE "dev[[:space:]]+${name}([[:space:]]|$)"; then
+    risky=1
+  fi
+  if ((risky)); then
+    ui_warn_box "网桥 $name 可能承载默认路由/管理地址，删除并应用后会导致失联"
+    typed="$(prompt_required "请输入网桥名称 $name 确认删除" "")" || return 1
+    if [ "$typed" != "$name" ]; then
+      warn "输入不匹配，已取消"
+      return 1
+    fi
+  fi
   confirm "删除网桥 $name 的配置？" n || return 0
   net_remove_stanza "$name"
   audit "network bridge del $name"

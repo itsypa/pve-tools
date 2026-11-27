@@ -30,6 +30,20 @@
 - **config**：配置读写（白名单）、路径、默认镜像、git 自更新、依赖检查、日志清理、卸载。
 - **安装与文档**：`install.sh`、`Makefile`（test/lint/dist）、README、架构文档、配置示例。
 
+### 整体审查中的修复
+
+- 配置与状态分离：`cfg_*` 写 `config.conf`，`state_*` 写 `state.conf`，修复 `config set mirror` 与 `sources` 读取不一致的问题。
+- 官方镜像 URL：`official` 不再错误拼接 `/proxmox`，PVE/Ceph/Debian 分别使用正确路径。
+- `guest list` 解析 `pvesh` JSON 时不再丢失最后一个对象。
+- 解除最后一个 vfio 设备时清空受管配置，避免残留 `ids=`。
+- `backup run-all` 自动跳过模板。
+- Ceph 代号识别不再误取 `stable`。
+- 菜单输入无效时不再被当作“返回”，而是重新显示菜单。
+- 安装器增加符号链接失败检查、卸载清理 APT 钩子，并支持 `PVE_TOOLS_CONF_DIR`（测试/便携）。
+- `--dry-run` 纯度：`cfg_set/state_set`、审计日志、node_exporter 安装与 TOTP 安装均不再产生实际写入。
+- 删除 `vmbr0`/默认路由所在网桥时要求输入名称确认。
+- 新增安装布局测试、JSON 输出测试、CLI 分派与只读入口冒烟测试。
+
 ### 已知限制
 
 - 无真实 PVE 集群环境下的自动化测试；测试基于 Mock 与纯函数覆盖。

@@ -1016,11 +1016,27 @@ sec_totp_install() {
     info "已取消"
     return 0
   fi
+  if ((PT_DRY_RUN)); then
+    ui_note "[dry-run] 将安装 libpam-google-authenticator，追加 PAM 行并启用 keyboard-interactive"
+    return 0
+  fi
 
   apt_install libpam-google-authenticator || {
     error "libpam-google-authenticator 安装失败"
     return 1
   }
+
+  # 包已安装但 PAM 模块缺失时写 PAM 会导致所有登录失败，先做存在性校验
+  local pam_mod=""
+  for pam_mod in /lib/*/security/pam_google_authenticator.so \
+    /usr/lib/*/security/pam_google_authenticator.so; do
+    [ -e "$pam_mod" ] && break
+  done
+  if [ ! -e "$pam_mod" ]; then
+    error "找不到 pam_google_authenticator.so，已中止（避免写坏 PAM）"
+    return 1
+  fi
+  info "PAM 模块：$pam_mod"
 
   local had_pam=0 old_pam=""
   if [ -f "$SEC_PAM_SSHD" ]; then

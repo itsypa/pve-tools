@@ -147,6 +147,11 @@ die() {
 # 审计：记录所有变更类操作，供事后追溯
 audit() {
   local msg="$*"
+  # 演练模式不写入审计记录（审计代表真实变更）
+  if ((PT_DRY_RUN)); then
+    debug "audit(dry-run 跳过): $msg"
+    return 0
+  fi
   ensure_dirs
   printf '%s\t%s\t%s\n' "$(now)" "${SUDO_USER:-root}" "$msg" >>"$PT_AUDIT_LOG" 2>/dev/null || true
   debug "audit: $msg"
@@ -632,36 +637,61 @@ print_table() {
 
 # ---------------------------------------------------------------------------
 # 配置/状态读写（key=value 纯文本，不 source，避免执行任意代码）
+# config.conf：用户可调参数（阈值、目录、告警渠道等）
+# state.conf ：工具自身运行状态（当前镜像、方案、SSH 加固状态等）
 # ---------------------------------------------------------------------------
-cfg_get() {
-  local key="$1" def="${2:-}" val=""
-  if [ -f "$PT_CONFIG" ]; then
-    val="$(sed -n "s/^${key}=//p" "$PT_CONFIG" 2>/dev/null | tail -n1)"
+# 从指定文件读取键值；不存在的键返回默认值
+kv_get() {
+  local file="$1" key="$2" def="${3:-}" val=""
+  if [ -f "$file" ]; then
+    val="$(sed -n "s/^${key}=//p" "$file" 2>/dev/null | tail -n1)"
   fi
   printf '%s' "${val:-$def}"
 }
 
-cfg_set() {
-  local key="$1" val="${2:-}" tmp
+# 写入指定文件；保留其他键，值中的特殊字符不会破坏文件
+kv_set() {
+  local file="$1" key="$2" val="${3:-}" tmp
+  if ((PT_DRY_RUN)); then
+    printf '  %s[dry-run]%s 更新 %s：%s=%s\n' "$C_DIM" "$C_RESET" "$file" "$key" "$val" >&2
+    return 0
+  fi
   ensure_dirs
-  [ -f "$PT_CONFIG" ] || : >"$PT_CONFIG" 2>/dev/null || return 1
+  mkdir -p "$(dirname "$file")" 2>/dev/null || true
+  [ -f "$file" ] || : >"$file" 2>/dev/null || return 1
   tmp="$(mktemp "${TMPDIR:-/tmp}/pve-tools.XXXXXX")" || return 1
   # 用 awk 而非 sed：避免值中的 & | \ 被当成 sed 替换语法
   awk -v k="$key" -v v="$val" '
     $0 ~ ("^" k "=") { print k "=" v; found = 1; next }
     { print }
     END { if (!found) print k "=" v }
-  ' "$PT_CONFIG" >"$tmp" || {
+  ' "$file" >"$tmp" || {
     rm -f "$tmp"
     return 1
   }
-  cat "$tmp" >"$PT_CONFIG"
+  cat "$tmp" >"$file" || {
+    rm -f "$tmp"
+    return 1
+  }
+  chmod 600 "$file" 2>/dev/null || true
   rm -f "$tmp"
 }
 
-state_get() { cfg_get "$1" "${2:-}"; }
+cfg_get() { kv_get "$PT_CONFIG" "$1" "${2:-}"; }
 
-state_set() { cfg_set "$1" "${2:-}"; }
+cfg_set() { kv_set "$PT_CONFIG" "$1" "${2:-}"; }
+
+# 状态优先读 state.conf；兼容旧版本把状态写在 config.conf 的情况
+state_get() {
+  local key="$1" def="${2:-}" val=""
+  val="$(kv_get "$PT_STATE" "$key" "")"
+  if [ -z "$val" ]; then
+    val="$(kv_get "$PT_CONFIG" "$key" "")"
+  fi
+  printf '%s' "${val:-$def}"
+}
+
+state_set() { kv_set "$PT_STATE" "$1" "${2:-}"; }
 
 # ---------------------------------------------------------------------------
 # 杂项

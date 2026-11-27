@@ -57,6 +57,21 @@ else
   echo "  [FAIL] modules"
   smoke_fail=1
 fi
+# 安装后通过符号链接调用：入口必须能解析真实目录找到 lib/modules
+linkdir="$(mktemp -d "${TMPDIR:-/tmp}/pvetools-link.XXXXXX")"
+ln -s "$ROOT/pve-tools" "$linkdir/pve-tools" 2>/dev/null || true
+if [ -L "$linkdir/pve-tools" ]; then
+  out="$(bash "$linkdir/pve-tools" --version 2>/dev/null)"
+  if [[ "$out" == pve-tools* ]]; then
+    echo "  [ok] 符号链接调用"
+  else
+    echo "  [FAIL] 符号链接调用：$out"
+    smoke_fail=1
+  fi
+else
+  echo "  [skip] 符号链接调用（当前文件系统不支持 symlink）"
+fi
+rm -rf "$linkdir"
 out="$(bash "$ROOT/pve-tools" --help 2>/dev/null)"
 if [[ "$out" == *软件源管理* ]]; then
   echo "  [ok] --help"
