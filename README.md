@@ -184,7 +184,7 @@ config.example.conf    # 配置示例
 ## 测试
 
 ```bash
-bash tests/run.sh          # 89 项测试
+bash tests/run.sh          # 90 项测试
 bash -n pve-tools lib/*.sh modules/*.sh
 shellcheck -x pve-tools lib/*.sh modules/*.sh
 ```

@@ -146,4 +146,13 @@ test_restore_removes_created_source_file() {
   sources_restore
   assert_file_absent "$created" "restore 移除了本次新建文件"
 }
+test_mirror_picker_uses_numbers() {
+  local out="$T_TMP/mirror-menu.txt"
+  sources_pick_mirror >"$out" 2>/dev/null <<<"1"
+  assert_contains "$(cat "$out")" "1) 清华大学" "菜单显示序号"
+  assert_eq "tuna" "$PICKED_MIRROR" "按序号选择镜像"
+  sources_pick_mirror >/dev/null 2>&1 <<<"tuna"
+  assert_eq "tuna" "$PICKED_MIRROR" "仍兼容输入简称"
+}
+
 test_main

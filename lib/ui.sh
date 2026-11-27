@@ -61,7 +61,8 @@ menu_choice() {
   for spec in "${specs[@]}"; do
     key="${spec%%|*}"
     label="${spec#*|}"
-    printf '  %s%2s)%s %s\n' "$C_BOLD$C_WHITE" "$key" "$C_RESET" "$label"
+    # 统一显示序号，避免镜像站等非数字键显示为 tuna/ustc 这类简称
+    printf '  %s%2s)%s %s\n' "$C_BOLD$C_WHITE" "$i" "$C_RESET" "$label"
     i=$((i + 1))
   done
   printf '  %s%2s)%s %s\n' "$C_BOLD$C_WHITE" "q" "$C_RESET" "返回上一级"
