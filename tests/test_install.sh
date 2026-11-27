@@ -132,4 +132,22 @@ test_raw_fallback_install() {
 }
 
 
+# 安装/更新只保留最近 2 份 .bak，避免每次更新堆积 ~0.5M 的副本
+test_install_prunes_old_backups() {
+  local dest="$T_TMP/prune/lib/pve-tools"
+  local bins="$T_TMP/prune/bin"
+  local conf="$T_TMP/prune/etc"
+  mkdir -p "$dest" "$bins"
+  printf 'old\n' >"$dest/pve-tools"
+  local i
+  for i in 1 2 3 4; do
+    mkdir -p "${dest}.bak.20200101-00000${i}"
+  done
+  PVE_TOOLS_INSTALL_DIR="$dest" PVE_TOOLS_BIN_DIR="$bins" PVE_TOOLS_CONF_DIR="$conf" \
+    bash "$PROJECT_ROOT/install.sh" >/dev/null 2>&1
+  local n
+  n="$(ls -1d "${dest}.bak."* 2>/dev/null | wc -l)"
+  assert_eq "2" "$n" "安装后只保留最近 2 份安装备份"
+}
+
 test_main

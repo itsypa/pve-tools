@@ -136,6 +136,14 @@ assert_file_absent() {
   return 1
 }
 
+assert_dir_exists() {
+  local d="$1"
+  if [ -d "$d" ]; then return 0; fi
+  T_FAIL=$((T_FAIL + 1))
+  printf '    ✗ 目录不存在：%s\n' "$d" >&2
+  return 1
+}
+
 assert_file_contains() {
   local f="$1" needle="$2" msg="${3:-文件内容不符}"
   assert_file_exists "$f" || return 1

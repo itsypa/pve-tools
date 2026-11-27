@@ -1059,6 +1059,170 @@ config_cmd_log() {
 }
 
 # ---------------------------------------------------------------------------
+# 变更备份（/var/backups/pve-tools/<run-id>/）
+# ---------------------------------------------------------------------------
+config_dir_kb() {
+  local kb
+  kb="$(du -sk "$1" 2>/dev/null | awk '{print $1}')"
+  case "$kb" in
+    '' | *[!0-9]*) kb=0 ;;
+  esac
+  printf '%s' "$kb"
+}
+
+config_backup_show() {
+  if [ ! -d "$PT_BACKUPDIR" ]; then
+    ui_note "没有变更备份目录（$PT_BACKUPDIR）"
+    return 0
+  fi
+  local n total d
+  n="$(find "$PT_BACKUPDIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)"
+  total="$(du -sh "$PT_BACKUPDIR" 2>/dev/null | awk '{print $1}')"
+  ui_section "变更备份"
+  ui_kv "目录" "$PT_BACKUPDIR"
+  ui_kv "份数" "$n"
+  ui_kv "占用" "${total:-0}"
+  if [ "$n" -gt 0 ]; then
+    ui_note "最近 10 份："
+    find "$PT_BACKUPDIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null |
+      sort | tail -n 10 | while IFS= read -r d; do
+        printf '  %s  %s\n' "$d" "$(du -sh "$PT_BACKUPDIR/$d" 2>/dev/null | awk '{print $1}')"
+      done
+  fi
+}
+
+# 保留“最近 keep 份”，其余仅在超过 days 天时删除；当前运行目录永不删除
+config_backup_clean() {
+  local days=30 keep=5
+  while (($# > 0)); do
+    case "$1" in
+      --days)
+        days="${2:-30}"
+        shift 2 2>/dev/null || shift
+        ;;
+      --keep)
+        keep="${2:-5}"
+        shift 2 2>/dev/null || shift
+        ;;
+      --days=*) days="${1#*=}"; shift ;;
+      --keep=*) keep="${1#*=}"; shift ;;
+      -h | --help)
+        config_usage
+        return 0
+        ;;
+      -*)
+        error "未知参数：$1"
+        return 2
+        ;;
+      *)
+        days="$1"
+        shift
+        ;;
+    esac
+  done
+
+  case "$days" in
+    '' | *[!0-9]*)
+      error "--days 需要整数天数"
+      return 2
+      ;;
+  esac
+  case "$keep" in
+    '' | *[!0-9]*)
+      error "--keep 需要整数份数"
+      return 2
+      ;;
+  esac
+  [ "$days" -ge 1 ] || days=1
+  [ "$keep" -ge 1 ] || keep=1
+
+  if [ ! -d "$PT_BACKUPDIR" ]; then
+    ok "没有变更备份目录（$PT_BACKUPDIR）"
+    return 0
+  fi
+
+  local -a runs=()
+  local d
+  while IFS= read -r d; do
+    [ -n "$d" ] && runs+=("$d")
+  done < <(find "$PT_BACKUPDIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort)
+
+  local total=${#runs[@]}
+  if ((total == 0)); then
+    ok "没有变更备份"
+    return 0
+  fi
+
+  local start=$((total - keep))
+  ((start < 0)) && start=0
+
+  local -a victims=()
+  local i=0 p kb=0 sz
+  for d in "${runs[@]}"; do
+    i=$((i + 1))
+    ((i > start)) && break
+    p="$PT_BACKUPDIR/$d"
+    [ "$d" = "${PT_RUN_ID:-}" ] && continue
+    if [ -n "$(find "$p" -maxdepth 0 -mtime +"$days" 2>/dev/null)" ]; then
+      victims+=("$p")
+      sz="$(config_dir_kb "$p")"
+      kb=$((kb + sz))
+    fi
+  done
+
+  if ((${#victims[@]} == 0)); then
+    ok "没有需要清理的备份（保留最近 ${keep} 份，其余均未超过 ${days} 天）"
+    return 0
+  fi
+
+  ui_section "待清理变更备份（超过 ${days} 天，且不在最近 ${keep} 份内）"
+  local n=0
+  for p in "${victims[@]}"; do
+    n=$((n + 1))
+    if [ "$n" -le 10 ]; then
+      printf '  %s（%s）\n' "$p" "$(human_bytes "$(( $(config_dir_kb "$p") * 1024 ))")"
+    fi
+  done
+  if [ "$n" -gt 10 ]; then
+    ui_note "... 另有 $((n - 10)) 份未列出"
+  fi
+  ui_kv "可释放" "$(human_bytes "$((kb * 1024))")"
+
+  if ! confirm "确认删除以上 $n 份备份？" n; then
+    info "已取消"
+    return 0
+  fi
+  if ((PT_DRY_RUN)); then
+    ui_note "[dry-run] 将删除 $n 份备份（$PT_BACKUPDIR）"
+    return 0
+  fi
+  local removed=0
+  for p in "${victims[@]}"; do
+    if rm -rf "$p" 2>/dev/null; then
+      removed=$((removed + 1))
+    fi
+  done
+  audit "config backup clean days=$days keep=$keep removed=$removed"
+  ok "已删除 $removed 份备份，释放 $(human_bytes "$((kb * 1024))")"
+}
+
+config_cmd_backup() {
+  case "${1:-show}" in
+    show | list | "")
+      config_backup_show
+      ;;
+    clean)
+      shift
+      config_backup_clean "$@"
+      ;;
+    *)
+      error "用法：pve-tools config backup [show|clean [--days N] [--keep K]]"
+      return 2
+      ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
 # 卸载（高危）
 # ---------------------------------------------------------------------------
 config_uninstall() {
@@ -1184,6 +1348,8 @@ config_usage() {
   check               检查依赖与目录可写性；不健康时返回码为 1
   log [show]          显示最近一次日志与末尾 50 行
   log clean [N]       删除 N 天前的日志（默认 30 天，需确认）
+  backup [show]       查看变更备份的份数与占用
+  backup clean [--days N] [--keep K]  清理变更备份（默认 30 天 / 保留最近 5 份，需确认）
   uninstall           卸载（需输入 REMOVE 确认；保留备份与日志）
   menu                交互菜单
 
@@ -1199,6 +1365,7 @@ config_usage() {
 示例：
   pve-tools config log clean --days 7
   pve-tools config log clean 7
+  pve-tools config backup clean --days 30 --keep 5
   pve-tools config update --offline
 EOF
 }
@@ -1221,8 +1388,9 @@ module_config_menu() {
       "7|在线更新（检查版本并覆盖安装）" \
       "8|查看最近日志" \
       "9|清理旧日志" \
-      "10|以 JSON 输出配置" \
-      "11|卸载 pve-tools（危险）"
+      "10|查看/清理变更备份" \
+      "11|以 JSON 输出配置" \
+      "12|卸载 pve-tools（危险）"
     choice="$MENU_KEY"
     case "$choice" in
       1) config_show; pause_enter ;;
@@ -1255,12 +1423,17 @@ module_config_menu() {
       8) config_cmd_log show; pause_enter ;;
       9) config_log_clean; pause_enter ;;
       10)
+        config_backup_show
+        config_backup_clean
+        pause_enter
+        ;;
+      11)
         PT_JSON=1
         config_show
         PT_JSON=0
         pause_enter
         ;;
-      11) config_uninstall; pause_enter ;;
+      12) config_uninstall; pause_enter ;;
       q | Q) return 0 ;;
     esac
   done
@@ -1287,6 +1460,8 @@ module_config_run() {
     check) config_check ;;
     log) config_cmd_log "$@" ;;
     log-clean) config_log_clean "$@" ;;
+    backup | backups) config_cmd_backup "$@" ;;
+    backup-clean) config_backup_clean "$@" ;;
     uninstall | remove) config_uninstall ;;
     menu) module_config_menu ;;
     help | -h | --help) config_usage ;;

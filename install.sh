@@ -263,6 +263,19 @@ do_install() {
     bak="${DEST_DIR}.bak.$(date +%Y%m%d-%H%M%S)"
     msg "检测到旧版本，备份到 $bak"
     cp -a "$DEST_DIR" "$bak" || die "备份旧版本失败"
+    # 只保留最近 2 份安装备份：每次更新一份约 0.5M，不清理会无意义堆积
+    local -a olds=()
+    local old i
+    while IFS= read -r old; do
+      [ -n "$old" ] && olds+=("$old")
+    done < <(ls -1d "${DEST_DIR}.bak."* 2>/dev/null | sort)
+    if ((${#olds[@]} > 2)); then
+      for ((i = 0; i < ${#olds[@]} - 2; i++)); do
+        if rm -rf "${olds[$i]}" 2>/dev/null; then
+          msg "已清理旧安装备份 ${olds[$i]}"
+        fi
+      done
+    fi
   fi
 
   msg "安装到 $DEST_DIR"

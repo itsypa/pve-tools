@@ -270,6 +270,35 @@ test_config_state_integration() {
   assert_eq "$T_TMP/dump2" "$(cfg_get backup_dir)" "普通键写入 config.conf"
 }
 
+# 变更备份清理：保留最近 N 份，其余只有超期才删
+test_config_backup_clean() {
+  local bdir="$T_TMP/backups-clean" old_bdir="$PT_BACKUPDIR"
+  mkdir -p "$bdir/20200101-000000-1/1" "$bdir/20200102-000000-1/1" "$bdir/20200103-000000-1/1"
+  : >"$bdir/20200101-000000-1/1/f"
+  touch -d '60 days ago' "$bdir/20200101-000000-1"
+  touch -d '60 days ago' "$bdir/20200102-000000-1"
+  PT_BACKUPDIR="$bdir"
+  PT_ASSUME_YES=1
+  config_backup_clean --days 30 --keep 2 >/dev/null 2>&1
+  PT_BACKUPDIR="$old_bdir"
+  assert_file_absent "$bdir/20200101-000000-1" "超期且不在保留份数内应删除"
+  assert_dir_exists "$bdir/20200102-000000-1" "超期但在最近 2 份内应保留"
+  assert_dir_exists "$bdir/20200103-000000-1" "最近一份应保留"
+}
+
+test_config_backup_clean_dry_run() {
+  local bdir="$T_TMP/backups-dry" old_bdir="$PT_BACKUPDIR"
+  mkdir -p "$bdir/20200101-000000-1/1" "$bdir/20200102-000000-1/1"
+  touch -d '60 days ago' "$bdir/20200101-000000-1"
+  PT_BACKUPDIR="$bdir"
+  PT_ASSUME_YES=1
+  PT_DRY_RUN=1
+  config_backup_clean --days 1 --keep 1 >/dev/null 2>&1
+  PT_DRY_RUN=0
+  PT_BACKUPDIR="$old_bdir"
+  assert_dir_exists "$bdir/20200101-000000-1" "dry-run 不删除备份"
+}
+
 # 查询类动作在 --json 下必须输出合法 JSON
 test_query_json_outputs() {
   local fn

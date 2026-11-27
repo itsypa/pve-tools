@@ -93,6 +93,14 @@
   `network status` 给出提示，`--json` 增加 `pending_changes` 字段。
 - 新增回归测试：新建文件权限、受管块保留权限、pending 改动拒绝写入。
 
+### 备份保留策略
+
+- 新增 `config backup [show]`：查看变更备份的份数与占用。
+- 新增 `config backup clean [--days N] [--keep K]`：保留最近 K 份（默认 5），其余仅删除超过
+  N 天（默认 30）的；带预览、确认、`--dry-run` 与审计，当前运行目录永不删除。
+- `install.sh` 安装/更新后只保留最近 2 份 `<安装目录>.bak.*`（每份约 0.5 MB），其余自动清理。
+- 新增备份清理、dry-run 与安装备份回收三个测试。
+
 ### 已知限制
 
 - 无真实 PVE 集群环境下的自动化测试；测试基于 Mock 与纯函数覆盖。

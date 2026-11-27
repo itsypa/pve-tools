@@ -174,6 +174,18 @@ pve-tools config paths
 | `backup_keep` | `7` | 默认保留份数 |
 | `monitor_*` | — | 告警渠道与阈值 |
 
+### 备份与日志回收
+
+历史不会被自动删除，但提供了带预览与确认的清理命令：
+
+```bash
+pve-tools config backup show                     # 变更备份的份数与占用
+pve-tools config backup clean --days 30 --keep 5 # 保留最近 5 份，其余超过 30 天才删
+pve-tools config log clean --days 30             # 运行日志（每次运行一个文件）
+```
+
+`install.sh` 安装或更新后只保留最近 2 份 `pve-tools.bak.*`，其余自动清理。
+
 ## 目录结构
 
 ```text
