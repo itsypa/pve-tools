@@ -182,6 +182,9 @@ pve-tools config set gh_proxy https://ghfast.top/
 pve-tools update --check
 ```
 
+> 推送到 GitHub 后，`raw.githubusercontent.com` 有约 1–5 分钟的 CDN 缓存；
+> 刚推送完立即执行 `update` 可能仍拉到旧版本，稍等几分钟重试即可。
+
 ### 备份与日志回收
 
 历史不会被自动删除，但提供了带预览与确认的清理命令：

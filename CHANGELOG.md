@@ -115,6 +115,7 @@
 ### 已知限制
 
 - 无真实 PVE 集群环境下的自动化测试；测试基于 Mock 与纯函数覆盖。
+- 推送后 `raw.githubusercontent.com` 有 1–5 分钟 CDN 缓存，立即 `update` 可能拉到旧版本。
 - `backup list/age/prune` 只扫描本地备份目录（默认 `/var/lib/vz/dump`），不含 PBS 上的快照。
 - 第三方内核模块（vendor-reset）仅提供指引，不自动编译安装。
 - 订阅弹窗补丁依赖 `proxmoxlib.js` 中的现有判断语句；上游若重写该逻辑，需要更新补丁规则。
