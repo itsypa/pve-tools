@@ -90,6 +90,11 @@ module_demo_run() {
 3. **未知动作**打印用法并 `return 2`。
 4. 不依赖 `jq`；不假设 `systemctl` 一定存在；不使用 `set -e`。
 5. 交互函数在非 TTY 下要能安全退出（`prompt_*` 已处理大部分情况）。
+6. **权限**：写系统文件时保留原文件的权限与属主，新建文件默认 `644`，不要依赖调用者的 umask。
+   PVE 的 Web 端以 `www-data` 读取 `/etc/network/interfaces`，该文件必须是 `644`；一旦变成
+   `600`，网页「节点 → 网络」会显示为空，而 root 下的 `pvesh`/`ifreload` 全部正常，极难排查。
+7. **不绕过 PVE 自身机制**：`/etc/network/interfaces.new` 存在（网页上有尚未应用的改动）时
+   不要直接修改 `interfaces`，否则改动会被 PVE 忽略，应用 pending 后还会被整份覆盖。
 
 ## 4. 路径与测试隔离
 

@@ -142,6 +142,9 @@ assert_file_contains() {
   assert_contains "$(cat "$f")" "$needle" "$msg"
 }
 
+# 取文件权限（八进制），兼容 GNU 与 BSD/macOS 的 stat
+file_mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null; }
+
 assert_json() {
   local text="$1" msg="${2:-JSON 解析失败}"
   local py="${T_PYTHON:-}"

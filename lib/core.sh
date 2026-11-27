@@ -523,6 +523,11 @@ write_file() {
     return 1
   fi
   [ -n "$mode" ] && chmod "$mode" "$path" 2>/dev/null
+  # 新建文件按系统惯例给 644：root 的 umask 若是 077，systemd/apt/www-data 等
+  # 非 root 读者会直接读不到，故障表现往往与写入无关（如网页某个面板空白）
+  if [ -z "$mode" ] && ((existed == 0)); then
+    chmod 644 "$path" 2>/dev/null || true
+  fi
   if ((existed == 0)); then
     _pt_record_created "$path"
   fi
@@ -579,7 +584,7 @@ sed_inplace() {
 # 受管块：在文件中用标记包裹一段内容，重复执行只保留一份
 # managed_block <file> <name> <content>
 managed_block() {
-  local path="$1" name="$2" content="$3" begin end tmp
+  local path="$1" name="$2" content="$3" begin end tmp mode owner
   begin="# >>> pve-tools:$name >>>"
   end="# <<< pve-tools:$name <<<"
   mkdir -p "$(dirname "$path")" || return 1
@@ -598,7 +603,11 @@ managed_block() {
       printf '\n'
     fi
     printf '%s\n%s\n%s\n' "$begin" "$content" "$end"
-  } >"$tmp.new" 2>/dev/null
+  } >"$tmp.new" 2>/dev/null || {
+    rm -f "$tmp" "$tmp.new"
+    error "写入失败：$path"
+    return 1
+  }
   if [ -f "$path" ] && cmp -s "$tmp.new" "$path"; then
     rm -f "$tmp" "$tmp.new"
     return 0
@@ -608,9 +617,33 @@ managed_block() {
     rm -f "$tmp" "$tmp.new"
     return 0
   fi
-  [ -e "$path" ] && backup_file "$path" >/dev/null || true
-  mv "$tmp.new" "$path"
-  chmod 644 "$path" 2>/dev/null || true
+  # 临时文件在 /tmp 按 umask 创建，直接覆盖会把原文件的 640/600 改掉
+  # （PVE 网页端等以非 root 运行的服务会因此读不到配置）
+  mode=""
+  owner=""
+  if [ -e "$path" ]; then
+    mode="$(stat -c '%a' "$path" 2>/dev/null || stat -f '%Lp' "$path" 2>/dev/null)"
+    owner="$(stat -c '%u:%g' "$path" 2>/dev/null || stat -f '%u:%g' "$path" 2>/dev/null)"
+    backup_file "$path" >/dev/null || true
+  fi
+  if ! mv -f "$tmp.new" "$path" 2>/dev/null; then
+    # pmxcfs 或跨文件系统不支持 rename 时退回原地写入，保留 inode 与权限
+    if ! cat "$tmp.new" >"$path"; then
+      rm -f "$tmp" "$tmp.new"
+      error "写入失败：$path"
+      return 1
+    fi
+    rm -f "$tmp.new"
+  fi
+  # /etc/pve 下的文件是 root:www-data，/tmp 临时文件是 root:root，必须补回属主
+  if [ -n "$owner" ]; then
+    chown "$owner" "$path" 2>/dev/null || true
+  fi
+  if [ -n "$mode" ]; then
+    chmod "$mode" "$path" 2>/dev/null || true
+  else
+    chmod 644 "$path" 2>/dev/null || true
+  fi
   rm -f "$tmp"
   ok "已更新 $path（块 $name）"
 }

@@ -166,4 +166,28 @@ test_write_file_records_created() {
   assert_file_exists "$created" "新建文件记录"
   assert_contains "$(cat "$created")" "$f" "created.tsv 包含路径"
 }
+
+# 回归：root 的 umask 若是 077，新建的系统配置文件会变成 600，
+# 非 root 读者（www-data、普通用户调用的 glibc resolver 等）读不到。
+test_write_file_new_file_mode() {
+  local f="$PVE_TOOLS_ROOT/etc/newmode.conf" old
+  rm -f "$f"
+  old="$(umask)"
+  umask 077
+  write_file "$f" "x
+"
+  umask "$old"
+  assert_eq "644" "$(file_mode "$f")" "新建文件不受 umask 077 影响"
+}
+
+# 回归：受管块用 /tmp 临时文件覆盖，曾把 640/600 的权限改掉
+test_managed_block_preserves_mode() {
+  local f="$PVE_TOOLS_ROOT/etc/mode.conf"
+  printf 'a\n' >"$f"
+  chmod 640 "$f"
+  managed_block "$f" "m" "b"
+  assert_eq "640" "$(file_mode "$f")" "受管块保留原文件权限"
+  assert_contains "$(cat "$f")" "b" "块内容已写入"
+}
+
 test_main

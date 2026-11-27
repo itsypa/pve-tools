@@ -109,10 +109,11 @@ net_validate() {
 
 net_status() {
   if ((PT_JSON)); then
-    printf '{"interfaces_file":"%s","default_route":"%s","dns":"%s","firewall":%s}\n' \
+    printf '{"interfaces_file":"%s","default_route":"%s","dns":"%s","firewall":%s,"pending_changes":%s}\n' \
       "$(json_escape "$NET_IF_FILE")" "$(json_escape "$(net_default_route)")" \
       "$(json_escape "$(net_dns_servers)")" \
-      "$(grep -qE '^[[:space:]]*enable:[[:space:]]*1' "$NET_FW_FILE" 2>/dev/null && echo true || echo false)"
+      "$(grep -qE '^[[:space:]]*enable:[[:space:]]*1' "$NET_FW_FILE" 2>/dev/null && echo true || echo false)" \
+      "$([ -f "${NET_IF_FILE}.new" ] && echo true || echo false)"
     return 0
   fi
   ui_section "接口与地址"
@@ -131,7 +132,20 @@ net_status() {
     ui_note "未配置（PVE 防火墙默认关闭）"
   fi
   if [ -f "$NET_IF_FILE" ]; then
+    local perm
+    perm="$(stat -c '%A' "$NET_IF_FILE" 2>/dev/null)"
     ui_section "$NET_IF_FILE"
+    ui_kv "文件权限" "${perm:-未知}"
+    case "$perm" in
+      ????????r*) ;;
+      "") ;;
+      *)
+        ui_note "注意：www-data 读不到该文件时 PVE 网页「节点 → 网络」会显示为空，可用 chmod 644 修复"
+        ;;
+    esac
+    if [ -f "${NET_IF_FILE}.new" ]; then
+      ui_note "注意：存在 ${NET_IF_FILE}.new（网页上有未应用的改动），修改前请先应用或回滚"
+    fi
     sed 's/^/  /' "$NET_IF_FILE" | head -n 80
   fi
 }
@@ -150,13 +164,40 @@ net_show_iface() {
 # ---------------------------------------------------------------------------
 # 写配置
 # ---------------------------------------------------------------------------
+# PVE 网页端由 pveproxy（www-data）读取 interfaces 来渲染「节点 → 网络」面板；
+# 文件一旦是 600，Web 端解析出空配置、面板变空，而 root 下的 ifreload/pvesh 一切正常。
+net_fix_perm() {
+  [ -f "$NET_IF_FILE" ] || return 0
+  ((PT_DRY_RUN)) && return 0
+  local mode
+  mode="$(stat -c '%a' "$NET_IF_FILE" 2>/dev/null || stat -f '%Lp' "$NET_IF_FILE" 2>/dev/null)"
+  [ -n "$mode" ] || return 0
+  [ "$mode" = "644" ] && return 0
+  if chmod 644 "$NET_IF_FILE" 2>/dev/null; then
+    debug "已把 $NET_IF_FILE 的权限从 $mode 修正为 644（PVE Web 端需要可读）"
+  fi
+  return 0
+}
+
+# PVE 会把网页上「尚未应用」的网络改动写到 interfaces.new，并优先读取它。
+# 此时直接改 interfaces 会被 PVE 忽略，应用/回滚 pending 后还会被整份覆盖。
+net_check_pending() {
+  [ -f "${NET_IF_FILE}.new" ] || return 0
+  error "检测到 ${NET_IF_FILE}.new：PVE 网页上有尚未应用的网络改动"
+  ui_note "请先在网页「节点 → 网络」里应用或回滚这些改动，再修改网络配置"
+  return 1
+}
+
 net_write_stanza() {
   local name="$1" content="$2"
-  managed_block "$NET_IF_FILE" "net-${name}" "$content"
+  net_check_pending || return 1
+  managed_block "$NET_IF_FILE" "net-${name}" "$content" || return 1
+  net_fix_perm
 }
 
 net_remove_stanza() {
   local name="$1" tmp
+  net_check_pending || return 1
   if ! grep -q "pve-tools:net-${name}" "$NET_IF_FILE" 2>/dev/null; then
     warn "未找到由本工具管理的接口 $name"
     return 1
@@ -172,6 +213,8 @@ net_remove_stanza() {
   fi
   backup_file "$NET_IF_FILE" >/dev/null || true
   mv "$tmp" "$NET_IF_FILE"
+  # mktemp 建的是 600，直接 mv 过来会让 PVE Web 端读不到，必须补回 644
+  net_fix_perm
   ok "已从配置中移除 $name"
 }
 
@@ -290,6 +333,7 @@ net_vlan_add() {
 
 net_mtu_set() {
   local iface="${1:-}" mtu="${2:-}"
+  net_check_pending || return 1
   if [ -z "$iface" ] || [ -z "$mtu" ]; then
     iface="$(prompt_required "接口名称")"
     mtu="$(prompt_required "MTU（如 9000）")"
@@ -362,6 +406,8 @@ net_apply() {
     shift
   done
   [ -f "$NET_IF_FILE" ] || die "找不到 $NET_IF_FILE"
+  # 有 pending 改动时 ifreload 加载的不是网页上那份配置，先让用户处理掉
+  net_check_pending || return 1
   ui_section "应用网络配置"
   ui_note "$NET_IF_FILE 将被重新加载，SSH 连接可能短暂中断"
   confirm "确认应用？" y || return 0
@@ -375,11 +421,13 @@ net_apply() {
   cp -a "$NET_IF_FILE" "$NET_BACKUP" 2>/dev/null || true
 
   if net_apply_cmd; then
+    net_fix_perm
     ok "网络配置已加载"
   else
     error "应用失败，立即回滚"
     if [ -f "$NET_BACKUP" ]; then
       cp -a "$NET_BACKUP" "$NET_IF_FILE"
+      net_fix_perm
       net_apply_cmd || warn "回滚命令也失败，请通过控制台检查"
     fi
     return 1
@@ -425,6 +473,10 @@ net_dns_set() {
 "
   done
   confirm "写入 DNS 配置：${servers[*]}？" y || return 0
+  # systemd-resolved 场景下 resolv.conf 是符号链接，写进去会被运行时状态覆盖
+  if [ -L "$(pt_path /etc/resolv.conf)" ]; then
+    warn "/etc/resolv.conf 是符号链接（$(readlink "$(pt_path /etc/resolv.conf)" 2>/dev/null)），systemd-resolved 可能覆盖本次写入"
+  fi
   write_file "$(pt_path /etc/resolv.conf)" "$content" || return 1
   ok "DNS 已更新"
   audit "network dns ${servers[*]}"
@@ -544,6 +596,8 @@ net_fw_rules() {
 net_restore() {
   if ! confirm "恢复 $NET_IF_FILE 的最近备份并重新加载？" n; then return 0; fi
   restore_file "$NET_IF_FILE" || return 1
+  # 旧备份可能带着 600 的权限，恢复后同样会让 Web 面板变空
+  net_fix_perm
   net_apply_cmd || warn "重新加载失败，请通过控制台检查"
   audit "network restore"
 }

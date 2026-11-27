@@ -73,6 +73,26 @@
 - 删除 `vmbr0`/默认路由所在网桥时要求输入名称确认。
 - 新增安装布局测试、JSON 输出测试、CLI 分派与只读入口冒烟测试。
 
+### 实机修复：PVE 网页「节点 → 网络」面板为空
+
+- 现象：`pvesh get /nodes/<node>/network` 正常，网页里却一条接口都不显示；`ifreload -a`、`ip a` 也都正常。
+- 根因：`/etc/network/interfaces` 权限变成 `600 root:root`。PVE 网页端由 `pveproxy`（`www-data`）
+  解析该文件，读不到就只能得到空配置；root 下的 `pvesh`/`ifreload` 不受影响，所以故障很隐蔽。
+- 仓库内诱因：`network bridge del` 用 `mktemp`（0600）生成临时文件后 `mv` 覆盖，未恢复权限。
+- 修复：新增 `net_fix_perm`，`bridge del`/`apply`/`restore` 等写入路径统一把权限修正为 644；
+  `network status` 展示文件权限，并在 `www-data` 读不到时给出提示。新增回归测试
+  `test_remove_stanza_fixes_perm`。
+
+### 全量排查：写入权限与 PVE 机制冲突
+
+- `write_file`：新建系统文件统一 `chmod 644`，不再受调用者 umask 影响（root 的 umask 为 077 时
+  会生成 600 的配置/unit 文件，非 root 读者直接失败）。
+- `managed_block`：覆盖前记录并恢复原文件的权限与属主（`/etc/pve` 下是 `root:www-data`）；
+  补上写入与 `mv` 的失败检查，rename 不可用时回退为原地写入（兼容 pmxcfs）。
+- `network`：检测到 `interfaces.new`（PVE 网页上未应用的改动）时拒绝修改网络配置，
+  `network status` 给出提示，`--json` 增加 `pending_changes` 字段。
+- 新增回归测试：新建文件权限、受管块保留权限、pending 改动拒绝写入。
+
 ### 已知限制
 
 - 无真实 PVE 集群环境下的自动化测试；测试基于 Mock 与纯函数覆盖。

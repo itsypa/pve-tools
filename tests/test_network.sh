@@ -119,4 +119,33 @@ test_status_json() {
   assert_contains "$out" '"firewall"' "包含防火墙字段"
 }
 
+# 回归：删除网桥用 mktemp+mv 覆盖文件，曾把 interfaces 变成 600，
+# 导致 pveproxy(www-data) 读不到、PVE「节点 → 网络」面板显示为空。
+test_remove_stanza_fixes_perm() {
+  PT_ASSUME_YES=1
+  mkdir -p "$(dirname "$NET_IF_FILE")"
+  printf 'auto lo\niface lo inet loopback\n' >"$NET_IF_FILE"
+  managed_block "$NET_IF_FILE" "net-oldbr" "auto oldbr
+iface oldbr inet manual"
+  chmod 600 "$NET_IF_FILE"
+  net_remove_stanza oldbr
+  assert_eq "644" "$(file_mode "$NET_IF_FILE")" "删除后 interfaces 权限恢复 644"
+  assert_not_contains "$(cat "$NET_IF_FILE")" "oldbr" "受管块已移除"
+}
+
+# 回归：PVE 网页上有未应用改动（interfaces.new）时，直接改 interfaces 会被
+# PVE 忽略，应用 pending 后还会被整份覆盖，所以必须拒绝写入。
+test_pending_changes_block_write() {
+  PT_ASSUME_YES=1
+  mkdir -p "$(dirname "$NET_IF_FILE")"
+  printf 'auto lo\niface lo inet loopback\n' >"$NET_IF_FILE"
+  printf 'auto pendingbr\niface pendingbr inet manual\n' >"${NET_IF_FILE}.new"
+  net_write_stanza newbr "auto newbr
+iface newbr inet manual"
+  local rc=$?
+  rm -f "${NET_IF_FILE}.new"
+  assert_eq "1" "$rc" "存在 interfaces.new 时拒绝写入"
+  assert_not_contains "$(cat "$NET_IF_FILE")" "newbr" "未写入受管块"
+}
+
 test_main
