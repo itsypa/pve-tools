@@ -30,7 +30,7 @@ curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/itsypa/pve-tools
 
 安装器会自动下载 `main` 分支压缩包到临时目录并完成安装，不会留下仓库文件。可用环境变量覆盖来源：`PVE_TOOLS_REPO_OWNER`、`PVE_TOOLS_REPO_NAME`、`PVE_TOOLS_BRANCH`、`PVE_TOOLS_GH_PROXY`、`PVE_TOOLS_ARCHIVE_URL`、`PVE_TOOLS_ARCHIVE_SHA256`。
 
-> 在线安装需要主机能访问 GitHub；若 DNS 不通，请先修复 `/etc/resolv.conf`，或使用下方本地安装。
+> 安装器优先下载 GitHub 归档；若 `github.com` 归档被网络阻断，会自动改用 `raw.githubusercontent.com` 逐文件下载（只要 raw 可访问即可）。若两者都不通，请使用 `PVE_TOOLS_GH_PROXY` 或下方本地安装。
 
 卸载（root）：`/usr/local/lib/pve-tools/install.sh --uninstall`
 
@@ -184,7 +184,7 @@ config.example.conf    # 配置示例
 ## 测试
 
 ```bash
-bash tests/run.sh          # 87 项测试
+bash tests/run.sh          # 89 项测试
 bash -n pve-tools lib/*.sh modules/*.sh
 shellcheck -x pve-tools lib/*.sh modules/*.sh
 ```

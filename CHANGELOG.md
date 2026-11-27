@@ -37,7 +37,9 @@
 - 支持 `PVE_TOOLS_REPO_OWNER` / `PVE_TOOLS_REPO_NAME` / `PVE_TOOLS_BRANCH` /
   `PVE_TOOLS_ARCHIVE_URL` / `PVE_TOOLS_GH_PROXY` / `PVE_TOOLS_ARCHIVE_SHA256`。
 - 安装时把 `install.sh` 一并放到安装目录，在线安装后也可直接卸载。
-- 新增本地包、在线压缩包、管道三种安装方式测试。
+- 归档下载被阻断时自动回退到 `raw.githubusercontent.com` 逐文件下载（依赖 `MANIFEST` 清单），
+  因此只要 raw 可访问，直连也能完成在线安装。
+- 新增本地包、在线压缩包、管道、raw 回退四种安装方式测试。
 
 ### PVE 9 实机测试修复
 

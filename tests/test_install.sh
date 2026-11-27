@@ -94,4 +94,42 @@ test_online_install_piped() {
   assert_file_exists "$conf/config.conf" "管道安装配置"
 }
 
+
+test_manifest_complete() {
+  local f missing=""
+  while IFS= read -r f; do
+    if ! grep -qxF "$f" "$PROJECT_ROOT/MANIFEST"; then
+      missing+="$f "
+    fi
+  done < <(cd "$PROJECT_ROOT" && { echo pve-tools; echo install.sh; echo config.example.conf; find lib modules -name '*.sh'; })
+  assert_eq "" "$missing" "MANIFEST 覆盖所有运行时文件"
+}
+
+test_raw_fallback_install() {
+  local stage="$T_TMP/raw-stage"
+  local rawsrc="$T_TMP/rawsrc"
+  local dest="$T_TMP/raw/lib/pve-tools"
+  local bins="$T_TMP/raw/bin"
+  local conf="$T_TMP/raw/etc"
+  local sysd="$T_TMP/raw/systemd"
+  local aptd="$T_TMP/raw/apt"
+  mkdir -p "$stage" "$rawsrc/lib" "$rawsrc/modules" "$sysd" "$aptd"
+  cp "$PROJECT_ROOT/install.sh" "$stage/install.sh"
+  cp "$PROJECT_ROOT/pve-tools" "$PROJECT_ROOT/install.sh" "$PROJECT_ROOT/config.example.conf" "$PROJECT_ROOT/MANIFEST" "$rawsrc/"
+  cp "$PROJECT_ROOT"/lib/*.sh "$rawsrc/lib/"
+  cp "$PROJECT_ROOT"/modules/*.sh "$rawsrc/modules/"
+
+  local out rc
+  out="$(PVE_TOOLS_ARCHIVE_URL="$T_TMP/missing.tar.gz" PVE_TOOLS_RAW_BASE="file://$rawsrc" \
+    PVE_TOOLS_INSTALL_DIR="$dest" PVE_TOOLS_BIN_DIR="$bins" PVE_TOOLS_CONF_DIR="$conf" \
+    PVE_TOOLS_SYSTEMD_DIR="$sysd" PVE_TOOLS_APT_DIR="$aptd" \
+    bash "$stage/install.sh" 2>&1)"
+  rc=$?
+  assert_eq "0" "$rc" "raw 回退安装退出码"
+  assert_file_exists "$dest/pve-tools" "raw 回退入口"
+  assert_file_exists "$dest/lib/core.sh" "raw 回退核心库"
+  assert_file_exists "$dest/modules/health.sh" "raw 回退模块"
+}
+
+
 test_main

@@ -13,6 +13,7 @@ REPO_BRANCH="${PVE_TOOLS_BRANCH:-main}"
 ARCHIVE_URL="${PVE_TOOLS_ARCHIVE_URL:-}"
 GH_PROXY="${PVE_TOOLS_GH_PROXY:-}"
 ARCHIVE_SHA256="${PVE_TOOLS_ARCHIVE_SHA256:-}"
+RAW_BASE="${PVE_TOOLS_RAW_BASE:-}"
 
 DEST_DIR="${PVE_TOOLS_INSTALL_DIR:-/usr/local/lib/pve-tools}"
 BIN_DIR="${PVE_TOOLS_BIN_DIR:-/usr/local/sbin}"
@@ -76,6 +77,7 @@ $APP_NAME 安装器 v$VERSION
   PVE_TOOLS_REPO_NAME     在线仓库名（默认 $REPO_NAME）
   PVE_TOOLS_BRANCH        分支（默认 $REPO_BRANCH）
   PVE_TOOLS_ARCHIVE_URL   直接指定压缩包 URL 或本地路径（跳过 GitHub 拼接）
+  PVE_TOOLS_RAW_BASE      逐文件下载的 raw 基地址（默认 GitHub raw）
   PVE_TOOLS_GH_PROXY      GitHub 加速前缀，如 https://ghfast.top/
   PVE_TOOLS_ARCHIVE_SHA256  可选，校验压缩包 SHA-256
 
@@ -124,6 +126,26 @@ verify_sha256() {
 }
 
 # 无本地安装包时自动下载并解压，设置 SRC_DIR
+# 从 raw.githubusercontent.com 逐文件下载（GitHub 归档被阻断时的回退）
+download_raw_tree() {
+  local base="${1%/}" dest="$2" manifest="$2/MANIFEST" line count=0
+  download "$base/MANIFEST" "$manifest" || return 1
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    case "$line" in
+      '' | '#'*) continue ;;
+    esac
+    mkdir -p "$dest/$(dirname "$line")" || return 1
+    if ! download "$base/$line" "$dest/$line"; then
+      warn "逐文件下载失败：$line"
+      return 1
+    fi
+    count=$((count + 1))
+  done <"$manifest"
+  rm -f "$manifest"
+  [ "$count" -gt 0 ]
+}
+
 ensure_source() {
   if [ -n "$SRC_DIR" ] && [ -f "$SRC_DIR/pve-tools" ] && [ -d "$SRC_DIR/lib" ]; then
     return 0
@@ -131,15 +153,12 @@ ensure_source() {
   if [ "$ACTION" != "install" ]; then
     die "在线模式仅支持安装；卸载/状态请使用已安装的 $APP_NAME config uninstall，或下载仓库后运行 install.sh"
   fi
-  [ -n "$ARCHIVE_URL" ] || [ -n "$REPO_OWNER" ] || die "未配置在线安装来源"
-
-  have tar || die "需要 tar 解压安装包"
   if [ ! -d "$ARCHIVE_URL" ] && ! have curl && ! have wget; then
     die "需要 curl 或 wget 下载安装包"
   fi
 
   _ONLINE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/$APP_NAME-install.XXXXXX")" || die "无法创建临时目录"
-  local tarball="$_ONLINE_TMP/pkg.tar.gz" srcroot=""
+  local tarball="$_ONLINE_TMP/pkg.tar.gz" srcroot="" ok=0
   local base="https://github.com/$REPO_OWNER/$REPO_NAME/archive/refs/heads/$REPO_BRANCH.tar.gz"
   local -a urls=()
   if [ -n "$ARCHIVE_URL" ]; then
@@ -164,17 +183,46 @@ ensure_source() {
     if download "$url" "$tarball" && [ -s "$tarball" ]; then
       ok "下载完成（$(wc -c <"$tarball") 字节）"
       verify_sha256 "$tarball"
+      ok=1
       break
     fi
     rm -f "$tarball"
   done
-  [ -s "$tarball" ] || die "下载失败：请检查网络，或设置 PVE_TOOLS_GH_PROXY / PVE_TOOLS_ARCHIVE_URL"
 
-  mkdir -p "$_ONLINE_TMP/src" || die "无法创建解压目录"
-  tar -xzf "$tarball" -C "$_ONLINE_TMP/src" || die "解压失败（不是有效的 tar.gz）"
-  srcroot="$(find "$_ONLINE_TMP/src" -maxdepth 2 -type f -name pve-tools | head -n1)"
-  [ -n "$srcroot" ] || die "安装包中未找到 pve-tools 入口"
-  SRC_DIR="$(dirname "$srcroot")"
+  # GitHub 归档被阻断时，回退到 raw 文件逐个下载
+  if ((ok == 0)); then
+    local raw_base raw_dest="$_ONLINE_TMP/raw" rb
+    local -a raws=()
+    if [ -n "$RAW_BASE" ]; then
+      raws=("$RAW_BASE")
+    else
+      raw_base="https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/$REPO_BRANCH"
+      raws=("$raw_base")
+      if [ -n "$GH_PROXY" ]; then
+        raws=("${GH_PROXY%/}/$raw_base" "$raw_base")
+      fi
+    fi
+    for rb in "${raws[@]}"; do
+      msg "归档下载不可用，尝试逐文件下载：$rb"
+      rm -rf "$raw_dest"
+      mkdir -p "$raw_dest" || continue
+      if download_raw_tree "$rb" "$raw_dest"; then
+        SRC_DIR="$raw_dest"
+        ok=1
+        break
+      fi
+    done
+  fi
+  ((ok == 1)) || die "下载失败：GitHub 归档与 raw 文件均不可达。可设置 PVE_TOOLS_GH_PROXY（如 https://ghfast.top/）或 PVE_TOOLS_ARCHIVE_URL 后重试"
+
+  if [ -s "$tarball" ]; then
+    have tar || die "需要 tar 解压安装包"
+    mkdir -p "$_ONLINE_TMP/src" || die "无法创建解压目录"
+    tar -xzf "$tarball" -C "$_ONLINE_TMP/src" || die "解压失败（不是有效的 tar.gz）"
+    srcroot="$(find "$_ONLINE_TMP/src" -maxdepth 2 -type f -name pve-tools | head -n1)"
+    [ -n "$srcroot" ] || die "安装包中未找到 pve-tools 入口"
+    SRC_DIR="$(dirname "$srcroot")"
+  fi
   [ -d "$SRC_DIR/modules" ] && [ -d "$SRC_DIR/lib" ] || die "安装包结构不完整（缺少 lib/ 或 modules/）"
 }
 
