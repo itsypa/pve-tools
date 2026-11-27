@@ -55,7 +55,7 @@
 | 存储/虚机/备份 | — | 全生命周期管理 |
 | 监控告警 | — | Webhook/Telegram/邮件 + systemd 定时巡检 |
 | 安全加固 | — | SSH 自校验加固、fail2ban、TOTP、auditd、弱项扫描 |
-| 测试 | 不可测（二进制） | 69 项 Bash 测试 + Mock + ShellCheck |
+| 测试 | 不可测（二进制） | 71 项 Bash 测试 + Mock + ShellCheck |
 
 > 说明：上表基于 `pve-source` 的公开说明与常见用法整理；如对方后续新增功能，欢迎提交 PR 对齐。
 

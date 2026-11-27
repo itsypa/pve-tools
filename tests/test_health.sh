@@ -151,4 +151,14 @@ test_collect_smoke() {
   assert_eq "" "" "采集流程可执行"
 }
 
+test_report_smoke() {
+  local out rc
+  out="$(health_report 2>&1)"
+  rc=$?
+  assert_eq "0" "$rc" "巡检报告退出码"
+  assert_contains "$out" "概览" "包含概览段"
+  assert_contains "$out" "风险项" "包含风险项段"
+  assert_not_contains "$out" "integer expected" "算术错误"
+}
+
 test_main

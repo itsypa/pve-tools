@@ -91,6 +91,15 @@ test_config_roundtrip() {
   assert_eq "1" "$(grep -c '^demo_key=' "$PT_CONFIG")" "同一键只有一行"
 }
 
+test_config_special_chars() {
+  local url='https://hooks.example.com/x?token=a&b=2|3'
+  cfg_set webhook "$url"
+  assert_eq "$url" "$(cfg_get webhook)" "特殊字符（& |）不被破坏"
+  cfg_set webhook "second"
+  assert_eq "second" "$(cfg_get webhook)" "覆盖含特殊字符的旧值"
+  assert_eq "1" "$(grep -c '^webhook=' "$PT_CONFIG")" "仍然只有一行"
+}
+
 test_confirm_flags() {
   PT_ASSUME_YES=1
   confirm "test" n

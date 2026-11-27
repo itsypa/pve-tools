@@ -645,14 +645,18 @@ cfg_set() {
   local key="$1" val="${2:-}" tmp
   ensure_dirs
   [ -f "$PT_CONFIG" ] || : >"$PT_CONFIG" 2>/dev/null || return 1
-  if grep -q "^${key}=" "$PT_CONFIG" 2>/dev/null; then
-    tmp="$(mktemp "${TMPDIR:-/tmp}/pve-tools.XXXXXX")" || return 1
-    sed "s|^${key}=.*|${key}=${val}|" "$PT_CONFIG" >"$tmp"
-    cat "$tmp" >"$PT_CONFIG"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/pve-tools.XXXXXX")" || return 1
+  # 用 awk 而非 sed：避免值中的 & | \ 被当成 sed 替换语法
+  awk -v k="$key" -v v="$val" '
+    $0 ~ ("^" k "=") { print k "=" v; found = 1; next }
+    { print }
+    END { if (!found) print k "=" v }
+  ' "$PT_CONFIG" >"$tmp" || {
     rm -f "$tmp"
-  else
-    printf '%s=%s\n' "$key" "$val" >>"$PT_CONFIG"
-  fi
+    return 1
+  }
+  cat "$tmp" >"$PT_CONFIG"
+  rm -f "$tmp"
 }
 
 state_get() { cfg_get "$1" "${2:-}"; }

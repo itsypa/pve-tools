@@ -489,7 +489,15 @@ sources_lxc_set() {
     if ((PT_DRY_RUN)); then
       printf '  %s[dry-run]%s 替换 %s -> %s\n' "$C_DIM" "$C_RESET" "$cur" "$url" >&2
     else
-      sed -i "s|${cur}|${url}|g" "$f"
+      # 转义 sed 替换串中的特殊字符
+      local cur_sed url_sed
+      cur_sed="${cur//\\/\\\\}"
+      cur_sed="${cur_sed//|/\\|}"
+      cur_sed="${cur_sed//&/\\&}"
+      url_sed="${url//\\/\\\\}"
+      url_sed="${url_sed//|/\\|}"
+      url_sed="${url_sed//&/\\&}"
+      sed -i "s|${cur_sed}|${url_sed}|g" "$f"
     fi
   else
     warn "未能自动定位当前模板源，请手动编辑 $f"
