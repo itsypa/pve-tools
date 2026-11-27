@@ -39,6 +39,26 @@
 - **无重量级依赖**：纯 Bash + 系统自带工具；`smartctl`、`fio`、`iperf3`、`fail2ban` 等按需安装。
 - **可测试**：仓库自带 Bash 测试套件与 PVE 命令 Mock，不依赖真实 PVE 即可验证核心逻辑。
 
+## 与 pve-source 的关系
+
+`pve-source` 是社区里广受欢迎的 PVE 辅助工具，主打**换源、系统优化、订阅弹窗、温度监控**，发布形式是打包后的可执行文件。本项目是**独立实现**（未复用其代码），在其功能定位之上做了横向扩展：
+
+| 能力 | pve-source（公开定位） | pve-tools |
+| --- | --- | --- |
+| 形态 | 打包二进制脚本 | 开源 Bash，可读、可改、可审计 |
+| 交互 | 终端菜单 | 终端菜单 + 非交互 CLI |
+| 软件源 | PVE/Debian/Ceph/LXC 换源 | 增加 deb822 自动适配、9 个镜像、企业源禁用、备份恢复、升级后补丁自动重放 |
+| 系统优化 | 常用优化项 | sysctl 方案、GRUB 参数、CPU 调度、swap/zram、journald、TRIM、local-lvm、预设方案 |
+| 硬件直通 | IOMMU 配置 | 分组查看、vfio 绑定、VM 挂载、VBIOS 提取、vendor-reset 指引 |
+| 巡检 | 温度/状态 | 主机/存储/ZFS/SMART/服务/备份/证书/OOM/内核错误，JSON 与检查退出码 |
+| 网络 | — | 网桥/Bond/VLAN/DNS/IPv6/防火墙，应用超时自动回滚 |
+| 存储/虚机/备份 | — | 全生命周期管理 |
+| 监控告警 | — | Webhook/Telegram/邮件 + systemd 定时巡检 |
+| 安全加固 | — | SSH 自校验加固、fail2ban、TOTP、auditd、弱项扫描 |
+| 测试 | 不可测（二进制） | 69 项 Bash 测试 + Mock + ShellCheck |
+
+> 说明：上表基于 `pve-source` 的公开说明与常见用法整理；如对方后续新增功能，欢迎提交 PR 对齐。
+
 ## 快速开始
 
 ### 安装到系统
