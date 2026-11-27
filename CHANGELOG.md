@@ -30,6 +30,15 @@
 - **config**：配置读写（白名单）、路径、默认镜像、git 自更新、依赖检查、日志清理、卸载。
 - **安装与文档**：`install.sh`、`Makefile`（test/lint/dist）、README、架构文档、配置示例。
 
+### 在线安装
+
+- `install.sh` 支持自举：本地有安装包时按本地安装；通过 `curl ... | bash` 运行时自动下载
+  GitHub 分支压缩包（默认 `itsypa/pve-tools` 的 `main`），解压到临时目录后安装。
+- 支持 `PVE_TOOLS_REPO_OWNER` / `PVE_TOOLS_REPO_NAME` / `PVE_TOOLS_BRANCH` /
+  `PVE_TOOLS_ARCHIVE_URL` / `PVE_TOOLS_GH_PROXY` / `PVE_TOOLS_ARCHIVE_SHA256`。
+- 安装时把 `install.sh` 一并放到安装目录，在线安装后也可直接卸载。
+- 新增本地包、在线压缩包、管道三种安装方式测试。
+
 ### PVE 9 实机测试修复
 
 - 内核管理适配 PVE 9 的 `proxmox-kernel-*-signed` 包名（兼容旧版 `pve-kernel`），修复内核列表/重启检查/安装卸载。

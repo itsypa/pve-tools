@@ -10,8 +10,27 @@
 
 ## 快速开始
 
+### 在线安装（推荐）
+
 ```bash
-git clone <仓库地址> pve-tools
+curl -fsSL https://raw.githubusercontent.com/itsypa/pve-tools/main/install.sh | sudo bash
+```
+
+国内网络可加 GitHub 加速：
+
+```bash
+curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/itsypa/pve-tools/main/install.sh \
+  | sudo PVE_TOOLS_GH_PROXY=https://ghfast.top/ bash
+```
+
+安装器会自动下载 `main` 分支压缩包到临时目录并完成安装，不会留下仓库文件。可用环境变量覆盖来源：`PVE_TOOLS_REPO_OWNER`、`PVE_TOOLS_REPO_NAME`、`PVE_TOOLS_BRANCH`、`PVE_TOOLS_GH_PROXY`、`PVE_TOOLS_ARCHIVE_URL`、`PVE_TOOLS_ARCHIVE_SHA256`。
+
+卸载：`sudo /usr/local/lib/pve-tools/install.sh --uninstall`
+
+### 本地安装
+
+```bash
+git clone https://github.com/itsypa/pve-tools.git
 cd pve-tools
 sudo ./install.sh
 
@@ -158,7 +177,7 @@ config.example.conf    # 配置示例
 ## 测试
 
 ```bash
-bash tests/run.sh          # 85 项测试
+bash tests/run.sh          # 87 项测试
 bash -n pve-tools lib/*.sh modules/*.sh
 shellcheck -x pve-tools lib/*.sh modules/*.sh
 ```

@@ -39,4 +39,59 @@ test_install_status() {
   assert_contains "$out" "$dest" "状态显示安装目录"
 }
 
+test_online_install_with_archive() {
+  local stage="$T_TMP/only-installer"
+  local dest="$T_TMP/online/lib/pve-tools"
+  local bins="$T_TMP/online/bin"
+  local conf="$T_TMP/online/etc"
+  local sysd="$T_TMP/online/systemd"
+  local aptd="$T_TMP/online/apt"
+  local tar="$T_TMP/pkg.tar.gz"
+  mkdir -p "$stage" "$sysd" "$aptd"
+  cp "$PROJECT_ROOT/install.sh" "$stage/install.sh"
+  tar -czf "$tar" -C "$PROJECT_ROOT" --exclude=.git --exclude=dist . || return 1
+
+  local out rc
+  out="$(PVE_TOOLS_ARCHIVE_URL="$tar" \
+    PVE_TOOLS_INSTALL_DIR="$dest" PVE_TOOLS_BIN_DIR="$bins" PVE_TOOLS_CONF_DIR="$conf" \
+    PVE_TOOLS_SYSTEMD_DIR="$sysd" PVE_TOOLS_APT_DIR="$aptd" \
+    bash "$stage/install.sh" 2>&1)"
+  rc=$?
+  assert_eq "0" "$rc" "在线安装退出码"
+  assert_file_exists "$dest/pve-tools" "在线安装入口"
+  assert_file_exists "$dest/lib/core.sh" "在线安装核心库"
+  assert_file_exists "$dest/modules/sources.sh" "在线安装模块"
+  assert_file_exists "$dest/install.sh" "安装器随包安装"
+  assert_file_exists "$conf/config.conf" "在线安装配置"
+
+  PVE_TOOLS_INSTALL_DIR="$dest" PVE_TOOLS_BIN_DIR="$bins" PVE_TOOLS_CONF_DIR="$conf" \
+    PVE_TOOLS_SYSTEMD_DIR="$sysd" PVE_TOOLS_APT_DIR="$aptd" \
+    bash "$dest/install.sh" --uninstall >/dev/null 2>&1
+  assert_file_absent "$dest/pve-tools" "卸载移除程序"
+  assert_file_absent "$bins/pve-tools" "卸载移除链接"
+  assert_file_exists "$conf/config.conf" "卸载保留配置"
+}
+
+test_online_install_piped() {
+  local tar="$T_TMP/pkg-piped.tar.gz"
+  local dest="$T_TMP/piped/lib/pve-tools"
+  local bins="$T_TMP/piped/bin"
+  local conf="$T_TMP/piped/etc"
+  local sysd="$T_TMP/piped/systemd"
+  local aptd="$T_TMP/piped/apt"
+  mkdir -p "$sysd" "$aptd"
+  tar -czf "$tar" -C "$PROJECT_ROOT" --exclude=.git --exclude=dist . || return 1
+
+  local out rc
+  out="$(cat "$PROJECT_ROOT/install.sh" | PVE_TOOLS_ARCHIVE_URL="$tar" \
+    PVE_TOOLS_INSTALL_DIR="$dest" PVE_TOOLS_BIN_DIR="$bins" PVE_TOOLS_CONF_DIR="$conf" \
+    PVE_TOOLS_SYSTEMD_DIR="$sysd" PVE_TOOLS_APT_DIR="$aptd" \
+    bash 2>&1)"
+  rc=$?
+  assert_eq "0" "$rc" "管道在线安装退出码"
+  assert_file_exists "$dest/pve-tools" "管道安装入口"
+  assert_file_exists "$dest/modules/health.sh" "管道安装模块"
+  assert_file_exists "$conf/config.conf" "管道安装配置"
+}
+
 test_main
