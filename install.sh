@@ -4,7 +4,7 @@
 set -uo pipefail
 
 APP_NAME="pve-tools"
-VERSION="1.0.0"
+VERSION="1.1.0"
 
 # 在线安装来源（可通过环境变量覆盖）
 REPO_OWNER="${PVE_TOOLS_REPO_OWNER:-itsypa}"
