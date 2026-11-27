@@ -15,7 +15,7 @@ while [ -L "$PT_SELF" ]; do
   esac
 done
 PT_ROOT_DIR="$(cd -P "$(dirname "$PT_SELF")" && pwd)"
-PT_VERSION="1.1.0"
+PT_VERSION="1.2.0"
 PT_CMDLINE="$*"
 export PT_ROOT_DIR PT_VERSION
 

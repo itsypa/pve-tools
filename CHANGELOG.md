@@ -2,6 +2,45 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.2.0] - 2026-11-28
+
+修复与运维体验改进，无破坏性变更；建议 1.1.0 用户升级。
+
+### 实机修复：PVE 网页「节点 → 网络」面板为空
+
+- 现象：`pvesh get /nodes/<node>/network` 正常，网页里却一条接口都不显示；`ifreload -a`、`ip a` 也都正常。
+- 根因：`/etc/network/interfaces` 权限变成 `600 root:root`。PVE 网页端由 `pveproxy`（`www-data`）
+  解析该文件，读不到就只能得到空配置；root 下的 `pvesh`/`ifreload` 不受影响，所以故障很隐蔽。
+- 仓库内诱因：`network bridge del` 用 `mktemp`（0600）生成临时文件后 `mv` 覆盖，未恢复权限。
+- 修复：新增 `net_fix_perm`，`bridge del`/`apply`/`restore` 等写入路径统一把权限修正为 644；
+  `network status` 展示文件权限，并在 `www-data` 读不到时给出提示。新增回归测试
+  `test_remove_stanza_fixes_perm`。
+
+### 全量排查：写入权限与 PVE 机制冲突
+
+- `write_file`：新建系统文件统一 `chmod 644`，不再受调用者 umask 影响（root 的 umask 为 077 时
+  会生成 600 的配置/unit 文件，非 root 读者直接失败）。
+- `managed_block`：覆盖前记录并恢复原文件的权限与属主（`/etc/pve` 下是 `root:www-data`）；
+  补上写入与 `mv` 的失败检查，rename 不可用时回退为原地写入（兼容 pmxcfs）。
+- `network`：检测到 `interfaces.new`（PVE 网页上未应用的改动）时拒绝修改网络配置，
+  `network status` 给出提示，`--json` 增加 `pending_changes` 字段。
+- 新增回归测试：新建文件权限、受管块保留权限、pending 改动拒绝写入。
+
+### 备份保留策略
+
+- 新增 `config backup [show]`：查看变更备份的份数与占用。
+- 新增 `config backup clean [--days N] [--keep K]`：保留最近 K 份（默认 5），其余仅删除超过
+  N 天（默认 30）的；带预览、确认、`--dry-run` 与审计，当前运行目录永不删除。
+- `install.sh` 安装/更新后只保留最近 2 份 `<安装目录>.bak.*`（每份约 0.5 MB），其余自动清理。
+- 新增备份清理、dry-run 与安装备份回收三个测试。
+
+### 在线更新可用性
+
+- 新增配置键 `gh_proxy`：把 GitHub 加速前缀持久化，`pve-tools update` 自动走代理，
+  不必每次带 `PVE_TOOLS_GH_PROXY`；环境变量仍然优先。
+- `gh_proxy` 校验必须为 `http(s)://` 开头；失败提示改为直接给出可复制的修复命令。
+- 直连 `raw.githubusercontent.com` 被阻断时（超时且 0 字节），`update --check` 现在可一条命令自救。
+
 ## [1.1.0] - 2026-11-28
 
 首个版本。目标：覆盖 PVE 宿主机日常运维全流程，并保证变更可回滚、可审计、可自动化。
@@ -72,40 +111,6 @@
 - `--dry-run` 纯度：`cfg_set/state_set`、审计日志、node_exporter 安装与 TOTP 安装均不再产生实际写入。
 - 删除 `vmbr0`/默认路由所在网桥时要求输入名称确认。
 - 新增安装布局测试、JSON 输出测试、CLI 分派与只读入口冒烟测试。
-
-### 实机修复：PVE 网页「节点 → 网络」面板为空
-
-- 现象：`pvesh get /nodes/<node>/network` 正常，网页里却一条接口都不显示；`ifreload -a`、`ip a` 也都正常。
-- 根因：`/etc/network/interfaces` 权限变成 `600 root:root`。PVE 网页端由 `pveproxy`（`www-data`）
-  解析该文件，读不到就只能得到空配置；root 下的 `pvesh`/`ifreload` 不受影响，所以故障很隐蔽。
-- 仓库内诱因：`network bridge del` 用 `mktemp`（0600）生成临时文件后 `mv` 覆盖，未恢复权限。
-- 修复：新增 `net_fix_perm`，`bridge del`/`apply`/`restore` 等写入路径统一把权限修正为 644；
-  `network status` 展示文件权限，并在 `www-data` 读不到时给出提示。新增回归测试
-  `test_remove_stanza_fixes_perm`。
-
-### 全量排查：写入权限与 PVE 机制冲突
-
-- `write_file`：新建系统文件统一 `chmod 644`，不再受调用者 umask 影响（root 的 umask 为 077 时
-  会生成 600 的配置/unit 文件，非 root 读者直接失败）。
-- `managed_block`：覆盖前记录并恢复原文件的权限与属主（`/etc/pve` 下是 `root:www-data`）；
-  补上写入与 `mv` 的失败检查，rename 不可用时回退为原地写入（兼容 pmxcfs）。
-- `network`：检测到 `interfaces.new`（PVE 网页上未应用的改动）时拒绝修改网络配置，
-  `network status` 给出提示，`--json` 增加 `pending_changes` 字段。
-- 新增回归测试：新建文件权限、受管块保留权限、pending 改动拒绝写入。
-
-### 备份保留策略
-- 新增 `config backup [show]`：查看变更备份的份数与占用。
-- 新增 `config backup clean [--days N] [--keep K]`：保留最近 K 份（默认 5），其余仅删除超过
-  N 天（默认 30）的；带预览、确认、`--dry-run` 与审计，当前运行目录永不删除。
-- `install.sh` 安装/更新后只保留最近 2 份 `<安装目录>.bak.*`（每份约 0.5 MB），其余自动清理。
-- 新增备份清理、dry-run 与安装备份回收三个测试。
-
-### 在线更新可用性
-
-- 新增配置键 `gh_proxy`：把 GitHub 加速前缀持久化，`pve-tools update` 自动走代理，
-  不必每次带 `PVE_TOOLS_GH_PROXY`；环境变量仍然优先。
-- `gh_proxy` 校验必须为 `http(s)://` 开头；失败提示改为直接给出可复制的修复命令。
-- 直连 `raw.githubusercontent.com` 被阻断时（超时且 0 字节），`update --check` 现在可一条命令自救。
 
 ### 已知限制
 
