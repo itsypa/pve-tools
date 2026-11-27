@@ -30,6 +30,13 @@
 - **config**：配置读写（白名单）、路径、默认镜像、git 自更新、依赖检查、日志清理、卸载。
 - **安装与文档**：`install.sh`、`Makefile`（test/lint/dist）、README、架构文档、配置示例。
 
+### 在线更新
+
+- `pve-tools update` / `pve-tools config update` 支持非 git 安装：读取远端版本、比较后下载
+  最新安装器并原地覆盖，保留 `/etc/pve-tools` 配置与旧版本备份。
+- 支持 `--check`（只检查）、`--force`（同版本强制重装）、`--dry-run`。
+- 更新时把 raw 源传给安装器，优先逐文件下载，避免 GitHub 归档超时。
+
 ### 在线安装
 
 - `install.sh` 支持自举：本地有安装包时按本地安装；通过 `curl ... | bash` 运行时自动下载

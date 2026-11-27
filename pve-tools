@@ -71,6 +71,7 @@ pve-tools — Proxmox VE 全能运维工具箱
   pve-tools guest list
   pve-tools backup run 100 --yes
   pve-tools doctor
+  pve-tools update [--check]      在线更新（检查版本并原地覆盖安装）
   pve-tools modules
 
 更多文档见 README.md 与 docs/ 目录。
@@ -265,6 +266,7 @@ main() {
     modules | list-modules) cmd_modules ;;
     help) usage ;;
     version) printf '%s %s\n' "$PT_NAME" "$PT_VERSION" ;;
+    update | upgrade | self-update) run_module config update "${args[@]:1}" ;;
     *)
       if ! in_list "$module" "${PT_MODULES[@]}"; then
         error "未知模块：$module"

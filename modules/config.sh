@@ -612,10 +612,128 @@ config_is_git() {
   [ -d "$PT_ROOT_DIR/.git" ] && have git
 }
 
+config_parse_version() {
+  sed -n 's/^PT_VERSION=//p' "$1" 2>/dev/null | tr -d '"' | head -n1
+}
+
+config_download_file() {
+  local url="$1" out="$2"
+  if [ -f "$url" ]; then
+    cp -f "$url" "$out"
+    return $?
+  fi
+  case "$url" in
+    file://*)
+      cp -f "${url#file://}" "$out"
+      return $?
+      ;;
+  esac
+  if have curl; then
+    curl -fsSL --connect-timeout 8 --max-time 45 --retry 1 -o "$out" "$url"
+  elif have wget; then
+    wget -q -T 20 -t 1 -O "$out" "$url"
+  else
+    return 1
+  fi
+}
+
+# 在线更新：从 raw 拉取版本与安装器，再由安装器完成原地替换
+config_update_online() {
+  local check="$1" force="$2" offline="$3" cur tmp base remote installer="" selected_base=""
+  cur="$(config_local_version)"
+  if ((offline || PT_OFFLINE)); then
+    warn "离线模式，跳过在线更新"
+    return 0
+  fi
+  local rawbase="${PVE_TOOLS_RAW_BASE:-https://raw.githubusercontent.com/${PVE_TOOLS_REPO_OWNER:-itsypa}/${PVE_TOOLS_REPO_NAME:-pve-tools}/${PVE_TOOLS_BRANCH:-main}}"
+  local -a bases=()
+  if [ -n "${PVE_TOOLS_GH_PROXY:-}" ] && [ -z "${PVE_TOOLS_RAW_BASE:-}" ]; then
+    bases=("${PVE_TOOLS_GH_PROXY%/}/$rawbase" "$rawbase")
+  else
+    bases=("$rawbase")
+  fi
+
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/pve-tools-update.XXXXXX")" || {
+    error "无法创建临时目录"
+    return 1
+  }
+  for base in "${bases[@]}"; do
+    if config_download_file "$base/pve-tools" "$tmp/pve-tools" && [ -s "$tmp/pve-tools" ]; then
+      remote="$(config_parse_version "$tmp/pve-tools")"
+      if [ -n "$remote" ]; then
+        selected_base="$base"
+        break
+      fi
+    fi
+  done
+  if [ -z "${selected_base:-}" ]; then
+    rm -rf "$tmp"
+    error "无法获取远端版本：请检查网络，或设置 PVE_TOOLS_GH_PROXY / PVE_TOOLS_RAW_BASE"
+    return 1
+  fi
+
+  ui_section "在线版本"
+  ui_kv "当前版本" "$cur"
+  ui_kv "最新版本" "$remote"
+  if ((check)); then
+    if [ "$cur" = "$remote" ]; then
+      ui_note "已是最新版本（$cur）"
+    else
+      ui_note "发现新版本：$cur -> $remote"
+      ui_note "执行更新：pve-tools config update"
+    fi
+    rm -rf "$tmp"
+    return 0
+  fi
+
+  if [ "$cur" = "$remote" ] && ((!force)); then
+    info "已是最新版本（$cur）"
+    if ! confirm "仍要重新下载并覆盖安装当前版本？" n; then
+      rm -rf "$tmp"
+      return 0
+    fi
+  fi
+
+  if ! config_download_file "$selected_base/install.sh" "$tmp/install.sh" || [ ! -s "$tmp/install.sh" ]; then
+    rm -rf "$tmp"
+    error "下载安装器失败：$selected_base/install.sh"
+    return 1
+  fi
+
+  local bindir
+  bindir="$(dirname "$(command -v pve-tools 2>/dev/null || echo /usr/local/sbin/pve-tools)")"
+  ui_kv "安装目录" "$PT_ROOT_DIR"
+  ui_kv "可执行目录" "$bindir"
+  if ((PT_DRY_RUN)); then
+    ui_note "[dry-run] 将执行 $tmp/install.sh（版本 $cur -> $remote）"
+    rm -rf "$tmp"
+    return 0
+  fi
+  if ! confirm "确认在线更新到 $remote？" y; then
+    rm -rf "$tmp"
+    return 0
+  fi
+
+  local after
+  if run_live env     PVE_TOOLS_INSTALL_DIR="$PT_ROOT_DIR"     PVE_TOOLS_BIN_DIR="$bindir"     PVE_TOOLS_CONF_DIR="$PT_SYSCONF"     PVE_TOOLS_RAW_BASE="$selected_base"     PVE_TOOLS_GH_PROXY="${PVE_TOOLS_GH_PROXY:-}"     bash "$tmp/install.sh"; then
+    after="$(config_local_version)"
+    ok "在线更新完成：$cur -> ${after:-$remote}"
+    ui_note "请退出并重新运行 pve-tools，使新版本代码生效。"
+    audit "config update online $cur -> ${after:-$remote}"
+    rm -rf "$tmp"
+    return 0
+  fi
+  rm -rf "$tmp"
+  error "在线更新失败，原安装未被替换（安装器会先备份）"
+  return 1
+}
+
 config_cmd_update() {
-  local offline=0
+  local offline=0 check=0 force=0
   while (($# > 0)); do
     case "$1" in
+      --check) check=1; shift ;;
+      --force) force=1; shift ;;
       --offline)
         offline=1
         shift
@@ -639,6 +757,12 @@ config_cmd_update() {
   ui_section "当前安装"
   ui_kv "版本" "$cur"
   ui_kv "目录" "$PT_ROOT_DIR"
+
+  # 非 git 安装（在线安装/解压安装）走在线更新；--check 也走在线版本检查
+  if ((check)) || ! config_is_git; then
+    config_update_online "$check" "$force" "$offline"
+    return $?
+  fi
 
   if ! config_is_git; then
     warn "当前安装不是 git 仓库（缺少 .git 或 git 命令）"
@@ -1055,7 +1179,7 @@ config_usage() {
   keys                列出可用键
   paths               显示 SYSCONF/LOGDIR/BACKUPDIR/RUNDIR/CONFIG/STATE 路径与可写性
   mirror [镜像]       设置默认镜像站；不带参数时列出可用镜像
-  update [--offline]  自更新：git 仓库用 git pull --ff-only，否则提示从发布页下载
+  update [--check] [--force] [--offline]  在线更新：检查版本并原地覆盖安装（git 仓库仍用 git pull）
   check               检查依赖与目录可写性；不健康时返回码为 1
   log [show]          显示最近一次日志与末尾 50 行
   log clean [N]       删除 N 天前的日志（默认 30 天，需确认）
@@ -1093,7 +1217,7 @@ module_config_menu() {
       "4|路径与可写性" \
       "5|设置默认镜像" \
       "6|依赖与目录自检" \
-      "7|自更新（git pull）" \
+      "7|在线更新（检查版本并覆盖安装）" \
       "8|查看最近日志" \
       "9|清理旧日志" \
       "10|以 JSON 输出配置" \

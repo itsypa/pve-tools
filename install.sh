@@ -158,7 +158,7 @@ ensure_source() {
   fi
 
   _ONLINE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/$APP_NAME-install.XXXXXX")" || die "无法创建临时目录"
-  local tarball="$_ONLINE_TMP/pkg.tar.gz" srcroot="" ok=0
+  local tarball="$_ONLINE_TMP/pkg.tar.gz" srcroot="" ok=0 raw_dest="$_ONLINE_TMP/raw"
   local base="https://github.com/$REPO_OWNER/$REPO_NAME/archive/refs/heads/$REPO_BRANCH.tar.gz"
   local -a urls=()
   if [ -n "$ARCHIVE_URL" ]; then
@@ -176,21 +176,34 @@ ensure_source() {
   fi
 
   msg "未检测到本地安装包，开始在线安装"
-  local url
-  for url in "${urls[@]}"; do
-    msg "下载：$url"
-    if download "$url" "$tarball" && [ -s "$tarball" ]; then
-      ok "下载完成（$(wc -c <"$tarball") 字节）"
-      verify_sha256 "$tarball"
+
+  # 显式指定 raw 源时直接逐文件下载，避免无谓的归档超时（在线更新会传入此变量）
+  if [ -z "$ARCHIVE_URL" ] && [ -n "$RAW_BASE" ]; then
+    msg "使用 raw 源：$RAW_BASE"
+    rm -rf "$raw_dest"
+    if mkdir -p "$raw_dest" && download_raw_tree "$RAW_BASE" "$raw_dest"; then
+      SRC_DIR="$raw_dest"
       ok=1
-      break
     fi
-    rm -f "$tarball"
-  done
+  fi
+
+  local url
+  if ((ok == 0)); then
+    for url in "${urls[@]}"; do
+      msg "下载：$url"
+      if download "$url" "$tarball" && [ -s "$tarball" ]; then
+        ok "下载完成（$(wc -c <"$tarball") 字节）"
+        verify_sha256 "$tarball"
+        ok=1
+        break
+      fi
+      rm -f "$tarball"
+    done
+  fi
 
   # GitHub 归档被阻断时，回退到 raw 文件逐个下载
   if ((ok == 0)); then
-    local raw_base raw_dest="$_ONLINE_TMP/raw" rb
+    local raw_base rb
     local -a raws=()
     if [ -n "$RAW_BASE" ]; then
       raws=("$RAW_BASE")

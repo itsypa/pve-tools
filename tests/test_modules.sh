@@ -330,4 +330,26 @@ test_mutation_dry_runs() {
   assert_eq "0" "$rc" "dry-run 变更入口冒烟完成"
 }
 
+test_config_version_parse() {
+  local f="$T_TMP/fake-pve-tools"
+  printf 'PT_VERSION="2.3.4"\n' >"$f"
+  assert_eq "2.3.4" "$(config_parse_version "$f")" "解析版本号"
+}
+
+test_config_update_check() {
+  local remote="$T_TMP/remote"
+  mkdir -p "$remote"
+  sed 's/^PT_VERSION=.*/PT_VERSION="9.9.9"/' "$PROJECT_ROOT/pve-tools" >"$remote/pve-tools"
+  local out rc
+  out="$(PVE_TOOLS_RAW_BASE="file://$remote" module_config_run update --check 2>&1)"
+  rc=$?
+  assert_eq "0" "$rc" "更新检查退出码"
+  assert_contains "$out" "9.9.9" "显示远端版本"
+  assert_contains "$out" "发现新版本" "提示可更新"
+
+  cp "$PROJECT_ROOT/pve-tools" "$remote/pve-tools"
+  out="$(PVE_TOOLS_RAW_BASE="file://$remote" module_config_run update --check 2>&1)" || true
+  assert_contains "$out" "已是最新" "同版本提示最新"
+}
+
 test_main

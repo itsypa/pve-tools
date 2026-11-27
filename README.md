@@ -3,6 +3,7 @@
 面向 **Proxmox VE 7 / 8 / 9** 的模块化运维工具箱。把宿主机的换源、优化、直通、巡检、网络、存储、备份、安全等操作，收敛成一套**可审计、可回滚、可自动化**的命令。
 
 - 在线安装：一条 `curl` 命令完成下载与安装
+- 在线更新：`pve-tools update` 检查版本并原地覆盖安装
 - 13 个模块，中文交互菜单 + 非交互 CLI
 - 所有系统文件写入优先备份，支持 `--dry-run`
 - 网络变更超时自动回滚，SSH 加固失败自动回滚
@@ -90,6 +91,10 @@ pve-tools sources restore
 # 巡检
 pve-tools health check --json
 pve-tools health smart
+
+# 在线更新
+pve-tools update --check
+pve-tools update
 
 # 虚拟机 / 容器
 pve-tools guest list
@@ -184,7 +189,7 @@ config.example.conf    # 配置示例
 ## 测试
 
 ```bash
-bash tests/run.sh          # 90 项测试
+bash tests/run.sh          # 92 项测试
 bash -n pve-tools lib/*.sh modules/*.sh
 shellcheck -x pve-tools lib/*.sh modules/*.sh
 ```
