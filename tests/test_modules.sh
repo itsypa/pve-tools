@@ -299,6 +299,19 @@ test_config_backup_clean_dry_run() {
   assert_dir_exists "$bdir/20200101-000000-1" "dry-run 不删除备份"
 }
 
+# gh_proxy：可持久化，环境变量优先；非法值拒绝
+test_config_gh_proxy() {
+  PT_ASSUME_YES=1
+  module_config_run set gh_proxy https://ghfast.top/ >/dev/null 2>&1
+  assert_eq "https://ghfast.top/" "$(config_gh_proxy)" "config gh_proxy 可读"
+  local got
+  got="$(PVE_TOOLS_GH_PROXY=https://env.example/ config_gh_proxy)"
+  assert_eq "https://env.example/" "$got" "环境变量优先于配置"
+  module_config_run set gh_proxy abc >/dev/null 2>&1
+  assert_eq "2" "$?" "非法 gh_proxy 被拒绝"
+  assert_eq "https://ghfast.top/" "$(config_gh_proxy)" "非法值不覆盖原值"
+}
+
 # 查询类动作在 --json 下必须输出合法 JSON
 test_query_json_outputs() {
   local fn

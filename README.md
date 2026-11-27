@@ -172,7 +172,15 @@ pve-tools config paths
 | `health_root_warn` / `health_root_crit` | `85` / `95` | 根分区阈值 |
 | `backup_storage` | `local` | 默认备份存储 |
 | `backup_keep` | `7` | 默认保留份数 |
+| `gh_proxy` | 空 | `update` 的 GitHub 加速前缀（如 `https://ghfast.top/`） |
 | `monitor_*` | — | 告警渠道与阈值 |
+
+直连 `raw.githubusercontent.com` 不稳定时，把加速前缀持久化即可，之后 `pve-tools update` 自动走代理：
+
+```bash
+pve-tools config set gh_proxy https://ghfast.top/
+pve-tools update --check
+```
 
 ### 备份与日志回收
 

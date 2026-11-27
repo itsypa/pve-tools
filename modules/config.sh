@@ -18,6 +18,7 @@ ceph_mirror
 ceph_release
 suite
 lxc_url
+gh_proxy
 health_backup_dirs
 health_backup_max_days
 health_root_warn
@@ -301,6 +302,15 @@ config_set_key() {
   local key="$1" val="$2" target
   config_validate_key "$key" || return $?
   config_validate_value "$val" || return $?
+  if [ "$key" = "gh_proxy" ] && [ -n "$val" ]; then
+    case "$val" in
+      http://* | https://*) ;;
+      *)
+        error "gh_proxy 必须以 http:// 或 https:// 开头（留空表示不使用代理）"
+        return 2
+        ;;
+    esac
+  fi
   if config_is_monitor_key "$key"; then
     target="$(config_monitor_conf)"
   elif config_is_state_key "$key"; then
@@ -638,6 +648,13 @@ config_download_file() {
 }
 
 # 在线更新：从 raw 拉取版本与安装器，再由安装器完成原地替换
+# GitHub 加速前缀：环境变量优先，其次 config.conf 的 gh_proxy
+config_gh_proxy() {
+  local v="${PVE_TOOLS_GH_PROXY:-}"
+  [ -n "$v" ] || v="$(cfg_get gh_proxy "")"
+  printf '%s' "$v"
+}
+
 config_update_online() {
   local check="$1" force="$2" offline="$3" cur tmp base remote installer="" selected_base=""
   cur="$(config_local_version)"
@@ -646,9 +663,11 @@ config_update_online() {
     return 0
   fi
   local rawbase="${PVE_TOOLS_RAW_BASE:-https://raw.githubusercontent.com/${PVE_TOOLS_REPO_OWNER:-itsypa}/${PVE_TOOLS_REPO_NAME:-pve-tools}/${PVE_TOOLS_BRANCH:-main}}"
+  local gh_proxy
+  gh_proxy="$(config_gh_proxy)"
   local -a bases=()
-  if [ -n "${PVE_TOOLS_GH_PROXY:-}" ] && [ -z "${PVE_TOOLS_RAW_BASE:-}" ]; then
-    bases=("${PVE_TOOLS_GH_PROXY%/}/$rawbase" "$rawbase")
+  if [ -n "$gh_proxy" ] && [ -z "${PVE_TOOLS_RAW_BASE:-}" ]; then
+    bases=("${gh_proxy%/}/$rawbase" "$rawbase")
   else
     bases=("$rawbase")
   fi
@@ -669,7 +688,8 @@ config_update_online() {
   if [ -z "${selected_base:-}" ]; then
     rm -rf "$tmp"
     error "无法获取远端版本：请检查网络，或设置 PVE_TOOLS_GH_PROXY / PVE_TOOLS_RAW_BASE"
-    ui_note "加速示例：PVE_TOOLS_GH_PROXY=https://ghfast.top/ pve-tools update --check"
+    ui_note "国内网络建议持久化加速前缀：pve-tools config set gh_proxy https://ghfast.top/"
+    ui_note "或临时使用：PVE_TOOLS_GH_PROXY=https://ghfast.top/ pve-tools update --check"
     return 1
   fi
 
@@ -716,7 +736,7 @@ config_update_online() {
   fi
 
   local after
-  if run_live env     PVE_TOOLS_INSTALL_DIR="$PT_ROOT_DIR"     PVE_TOOLS_BIN_DIR="$bindir"     PVE_TOOLS_CONF_DIR="$PT_SYSCONF"     PVE_TOOLS_RAW_BASE="$selected_base"     PVE_TOOLS_GH_PROXY="${PVE_TOOLS_GH_PROXY:-}"     bash "$tmp/install.sh"; then
+  if run_live env     PVE_TOOLS_INSTALL_DIR="$PT_ROOT_DIR"     PVE_TOOLS_BIN_DIR="$bindir"     PVE_TOOLS_CONF_DIR="$PT_SYSCONF"     PVE_TOOLS_RAW_BASE="$selected_base"     PVE_TOOLS_GH_PROXY="$gh_proxy"     bash "$tmp/install.sh"; then
     after="$(config_local_version)"
     ok "在线更新完成：$cur -> ${after:-$remote}"
     ui_note "请退出并重新运行 pve-tools，使新版本代码生效。"
@@ -1357,6 +1377,7 @@ config_usage() {
   mirror / debian_mirror / ceph_mirror / ceph_release / suite / lxc_url -> state.conf（sources 模块读取）
   health_* / backup_*                                                  -> config.conf（health/backup 模块读取）
   monitor_*                                                            -> monitor.conf（去掉 monitor_ 前缀）
+  gh_proxy                                                             -> config.conf（update 的 GitHub 加速前缀）
 
 配置文件：$PT_CONFIG
 状态文件：$PT_STATE
@@ -1366,6 +1387,7 @@ config_usage() {
   pve-tools config log clean --days 7
   pve-tools config log clean 7
   pve-tools config backup clean --days 30 --keep 5
+  pve-tools config set gh_proxy https://ghfast.top/
   pve-tools config update --offline
 EOF
 }

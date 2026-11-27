@@ -94,12 +94,18 @@
 - 新增回归测试：新建文件权限、受管块保留权限、pending 改动拒绝写入。
 
 ### 备份保留策略
-
 - 新增 `config backup [show]`：查看变更备份的份数与占用。
 - 新增 `config backup clean [--days N] [--keep K]`：保留最近 K 份（默认 5），其余仅删除超过
   N 天（默认 30）的；带预览、确认、`--dry-run` 与审计，当前运行目录永不删除。
 - `install.sh` 安装/更新后只保留最近 2 份 `<安装目录>.bak.*`（每份约 0.5 MB），其余自动清理。
 - 新增备份清理、dry-run 与安装备份回收三个测试。
+
+### 在线更新可用性
+
+- 新增配置键 `gh_proxy`：把 GitHub 加速前缀持久化，`pve-tools update` 自动走代理，
+  不必每次带 `PVE_TOOLS_GH_PROXY`；环境变量仍然优先。
+- `gh_proxy` 校验必须为 `http(s)://` 开头；失败提示改为直接给出可复制的修复命令。
+- 直连 `raw.githubusercontent.com` 被阻断时（超时且 0 字节），`update --check` 现在可一条命令自救。
 
 ### 已知限制
 
