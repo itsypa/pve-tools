@@ -629,7 +629,7 @@ config_download_file() {
       ;;
   esac
   if have curl; then
-    curl -fsSL --connect-timeout 8 --max-time 45 --retry 1 -o "$out" "$url"
+    curl -fsSL --connect-timeout 8 --max-time 30 --retry 2 --retry-delay 1 -o "$out" "$url"
   elif have wget; then
     wget -q -T 20 -t 1 -O "$out" "$url"
   else
@@ -669,6 +669,7 @@ config_update_online() {
   if [ -z "${selected_base:-}" ]; then
     rm -rf "$tmp"
     error "无法获取远端版本：请检查网络，或设置 PVE_TOOLS_GH_PROXY / PVE_TOOLS_RAW_BASE"
+    ui_note "加速示例：PVE_TOOLS_GH_PROXY=https://ghfast.top/ pve-tools update --check"
     return 1
   fi
 
