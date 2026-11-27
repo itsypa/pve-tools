@@ -13,35 +13,39 @@
 
 ### 在线安装（推荐）
 
+以 **root** 执行（PVE 默认可能没有 `sudo`）：
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/itsypa/pve-tools/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/itsypa/pve-tools/main/install.sh | bash
 ```
 
 国内网络可加 GitHub 加速：
 
 ```bash
 curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/itsypa/pve-tools/main/install.sh \
-  | sudo PVE_TOOLS_GH_PROXY=https://ghfast.top/ bash
+  | PVE_TOOLS_GH_PROXY=https://ghfast.top/ bash
 ```
+
+如果当前不是 root 且系统有 sudo，可把结尾的 `bash` 换成 `sudo bash`。
 
 安装器会自动下载 `main` 分支压缩包到临时目录并完成安装，不会留下仓库文件。可用环境变量覆盖来源：`PVE_TOOLS_REPO_OWNER`、`PVE_TOOLS_REPO_NAME`、`PVE_TOOLS_BRANCH`、`PVE_TOOLS_GH_PROXY`、`PVE_TOOLS_ARCHIVE_URL`、`PVE_TOOLS_ARCHIVE_SHA256`。
 
 > 在线安装需要主机能访问 GitHub；若 DNS 不通，请先修复 `/etc/resolv.conf`，或使用下方本地安装。
 
-卸载：`sudo /usr/local/lib/pve-tools/install.sh --uninstall`
+卸载（root）：`/usr/local/lib/pve-tools/install.sh --uninstall`
 
 ### 本地安装
 
 ```bash
 git clone https://github.com/itsypa/pve-tools.git
 cd pve-tools
-sudo ./install.sh
+./install.sh
 
 pve-tools doctor       # 环境自检
 pve-tools              # 交互主菜单
 ```
 
-也可不安装，直接 `sudo ./pve-tools`。
+也可不安装，直接以 root 运行 `./pve-tools`。
 
 | 内容 | 路径 |
 | --- | --- |

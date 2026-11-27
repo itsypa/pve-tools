@@ -57,15 +57,16 @@ usage() {
   cat <<EOF
 $APP_NAME 安装器 v$VERSION
 
-本地安装:
-  sudo ./install.sh                 安装到 $DEST_DIR（链接 $BIN_DIR/$APP_NAME）
-  sudo ./install.sh --prefix /opt   自定义安装根目录
-  sudo ./install.sh --uninstall     卸载（保留配置与备份）
-  sudo ./install.sh --status        查看安装状态
+本地安装（以 root 执行）:
+  ./install.sh                      安装到 $DEST_DIR（链接 $BIN_DIR/$APP_NAME）
+  ./install.sh --prefix /opt        自定义安装根目录
+  ./install.sh --uninstall          卸载（保留配置与备份）
+  ./install.sh --status             查看安装状态
 
-在线安装（不下载仓库）:
+在线安装（以 root 执行，不下载仓库）:
   bash <(curl -fsSL https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/$REPO_BRANCH/install.sh)
-  curl -fsSL https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/$REPO_BRANCH/install.sh | sudo bash
+  curl -fsSL https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/$REPO_BRANCH/install.sh | bash
+  非 root 且系统有 sudo 时，可把 bash 换成 sudo bash
 
 环境变量:
   PVE_TOOLS_INSTALL_DIR   安装目录
