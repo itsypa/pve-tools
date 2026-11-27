@@ -225,10 +225,18 @@ do_install() {
   printf '\n  运行：%s%s%s\n' "$c_bold" "$APP_NAME" "$c_off"
   printf '  帮助：pve-tools --help\n'
   printf '  自检：pve-tools doctor\n'
-  if [ -f "$DEST_DIR/install.sh" ]; then
-    printf '  卸载：sudo %s/install.sh --uninstall\n' "$DEST_DIR"
+  if [ "$(id -u)" -eq 0 ]; then
+    if [ -f "$DEST_DIR/install.sh" ]; then
+      printf '  卸载：%s/install.sh --uninstall\n' "$DEST_DIR"
+    else
+      printf '  卸载：pve-tools config uninstall\n'
+    fi
   else
-    printf '  卸载：sudo pve-tools config uninstall\n'
+    if [ -f "$DEST_DIR/install.sh" ]; then
+      printf '  卸载：sudo %s/install.sh --uninstall\n' "$DEST_DIR"
+    else
+      printf '  卸载：sudo pve-tools config uninstall\n'
+    fi
   fi
 }
 
