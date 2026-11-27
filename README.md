@@ -2,6 +2,7 @@
 
 面向 **Proxmox VE 7 / 8 / 9** 的模块化运维工具箱。把宿主机的换源、优化、直通、巡检、网络、存储、备份、安全等操作，收敛成一套**可审计、可回滚、可自动化**的命令。
 
+- 在线安装：一条 `curl` 命令完成下载与安装
 - 13 个模块，中文交互菜单 + 非交互 CLI
 - 所有系统文件写入优先备份，支持 `--dry-run`
 - 网络变更超时自动回滚，SSH 加固失败自动回滚
@@ -24,6 +25,8 @@ curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/itsypa/pve-tools
 ```
 
 安装器会自动下载 `main` 分支压缩包到临时目录并完成安装，不会留下仓库文件。可用环境变量覆盖来源：`PVE_TOOLS_REPO_OWNER`、`PVE_TOOLS_REPO_NAME`、`PVE_TOOLS_BRANCH`、`PVE_TOOLS_GH_PROXY`、`PVE_TOOLS_ARCHIVE_URL`、`PVE_TOOLS_ARCHIVE_SHA256`。
+
+> 在线安装需要主机能访问 GitHub；若 DNS 不通，请先修复 `/etc/resolv.conf`，或使用下方本地安装。
 
 卸载：`sudo /usr/local/lib/pve-tools/install.sh --uninstall`
 
