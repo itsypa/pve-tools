@@ -103,7 +103,7 @@ download() {
       ;;
   esac
   if have curl; then
-    curl -fsSL --connect-timeout 10 --max-time 180 --retry 2 -o "$out" "$url"
+    curl -fsSL --connect-timeout 8 --max-time 45 --retry 1 -o "$out" "$url"
   elif have wget; then
     wget -q -T 20 -t 2 -O "$out" "$url"
   else
@@ -163,11 +163,10 @@ ensure_source() {
   local -a urls=()
   if [ -n "$ARCHIVE_URL" ]; then
     urls=("$ARCHIVE_URL")
+  elif [ -n "$GH_PROXY" ]; then
+    urls=("${GH_PROXY%/}/$base" "$base")
   else
     urls=("$base")
-    if [ -n "$GH_PROXY" ]; then
-      urls+=("${GH_PROXY%/}/$base")
-    fi
   fi
 
   # 本地目录：直接作为安装源
