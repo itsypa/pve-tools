@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# pve-tools — Proxmox VE 全能运维工具箱（入口）
+# 用法：pve-tools [模块] [动作] [参数] [--yes|--dry-run|--json|--no-color|-v]
+set -uo pipefail
+
+PT_SELF="${BASH_SOURCE[0]}"
+# 解析符号链接（安装到 /usr/local/sbin 后仍能定位 lib/modules）
+while [ -L "$PT_SELF" ]; do
+  _pt_dir="$(cd -P "$(dirname "$PT_SELF")" && pwd)"
+  PT_SELF="$(readlink "$PT_SELF")"
+  case "$PT_SELF" in
+    /*) ;;
+    *) PT_SELF="$_pt_dir/$PT_SELF" ;;
+  esac
+done
+PT_ROOT_DIR="$(cd -P "$(dirname "$PT_SELF")" && pwd)"
+PT_VERSION="1.0.0"
+PT_CMDLINE="$*"
+export PT_ROOT_DIR PT_VERSION
+
+# shellcheck source=lib/core.sh
+source "$PT_ROOT_DIR/lib/core.sh"
+# shellcheck source=lib/ui.sh
+source "$PT_ROOT_DIR/lib/ui.sh"
+
+trap 'pt_cleanup' EXIT
+
+readonly PT_MODULES=(sources optimize passthrough health network storage guest backup monitor security maintenance tools config)
+
+usage() {
+  cat <<'EOF'
+pve-tools — Proxmox VE 全能运维工具箱
+
+用法:
+  pve-tools                       打开交互式主菜单
+  pve-tools <模块>                打开模块菜单
+  pve-tools <模块> <动作> [参数]  非交互执行
+
+全局选项:
+  -y, --yes        自动确认（危险操作请谨慎）
+  -n, --dry-run    演练模式：只显示将要执行的变更
+      --json       以 JSON 输出（适用于 status/health 等查询类动作）
+      --no-color   禁用颜色
+  -v, --verbose    输出调试信息
+  -q, --quiet      仅输出警告与错误
+      --offline    不访问网络（跳过下载/更新类步骤）
+  -h, --help       显示本帮助
+  -V, --version    显示版本
+
+模块:
+  sources       软件源管理（PVE/Debian/Ceph/LXC、订阅弹窗、换源与恢复）
+  optimize      系统优化（内核参数、sysctl、CPU 调度、swap/zram、日志等）
+  passthrough   硬件直通（IOMMU、vfio、GPU/网卡/USB、虚拟机挂载）
+  health        巡检与健康（主机、SMART、ZFS、服务、备份、证书，可输出 JSON）
+  network       网络管理（网桥、VLAN、Bond、DNS、IPv6、防火墙、安全回滚）
+  storage       存储管理（磁盘、ZFS、LVM、NFS/CIFS、SMART、TRIM）
+  guest         虚拟机/容器（启停、快照、克隆、迁移、磁盘、Agent）
+  backup        备份与恢复（计划任务、立即备份、恢复、PBS、保留策略）
+  monitor       监控与告警（阈值、Webhook/Telegram/邮件、定时巡检）
+  security      安全加固（SSH、防火墙、fail2ban、TOTP、审计）
+  maintenance   系统维护（更新、内核、清理、证书、集群、时区）
+  tools         性能与诊断工具（磁盘/网络/CPU 基准、连接跟踪、ARC）
+  config        配置与自更新（显示/修改配置、镜像、升级、卸载）
+
+示例:
+  pve-tools sources status
+  pve-tools sources set tuna --yes
+  pve-tools optimize nag --yes
+  pve-tools health report --json
+  pve-tools guest list
+  pve-tools backup run 100 --yes
+  pve-tools doctor
+  pve-tools modules
+
+更多文档见 README.md 与 docs/ 目录。
+EOF
+}
+
+module_desc() {
+  case "$1" in
+    sources) echo "软件源管理：换源、订阅弹窗、LXC 模板源" ;;
+    optimize) echo "系统优化：内核参数、sysctl、CPU、swap/zram、日志" ;;
+    passthrough) echo "硬件直通：IOMMU、vfio、GPU/网卡/USB 直通" ;;
+    health) echo "巡检健康：主机/SMART/ZFS/服务/备份/证书" ;;
+    network) echo "网络管理：网桥/VLAN/Bond/DNS/防火墙（带回滚）" ;;
+    storage) echo "存储管理：磁盘/ZFS/LVM/NFS/CIFS/SMART/TRIM" ;;
+    guest) echo "虚拟机容器：启停/快照/克隆/迁移/磁盘/Agent" ;;
+    backup) echo "备份恢复：计划任务、备份、还原、PBS、保留" ;;
+    monitor) echo "监控告警：阈值、Webhook/Telegram/邮件、定时巡检" ;;
+    security) echo "安全加固：SSH/防火墙/fail2ban/TOTP/审计" ;;
+    maintenance) echo "系统维护：更新/内核/清理/证书/集群/时区" ;;
+    tools) echo "性能工具：磁盘/网络/CPU 基准、连接跟踪、ARC" ;;
+    config) echo "配置更新：查看/修改配置、自更新、卸载" ;;
+    *) echo "" ;;
+  esac
+}
+
+load_module() {
+  local m="$1"
+  local f="$PT_ROOT_DIR/modules/$m.sh"
+  if [ ! -f "$f" ]; then
+    error "未知模块：$m"
+    printf '可用模块：%s\n' "${PT_MODULES[*]}" >&2
+    exit 2
+  fi
+  # shellcheck source=/dev/null
+  source "$f"
+}
+
+run_module() {
+  local m="$1" action="${2:-}"
+  shift 2 2>/dev/null || true
+  load_module "$m"
+  if [ -z "$action" ] || [ "$action" = "menu" ]; then
+    require_root
+    require_pve
+    pt_init
+    if ! declare -F "module_${m}_menu" >/dev/null; then
+      die "模块 $m 未实现交互菜单"
+    fi
+    "module_${m}_menu"
+    return $?
+  fi
+  if ! declare -F "module_${m}_run" >/dev/null; then
+    die "模块 $m 不支持命令行模式"
+  fi
+  require_root
+  pt_init
+  "module_${m}_run" "$action" "$@"
+}
+
+main_menu() {
+  require_root
+  require_pve
+  pt_init
+  local pve_ver host
+  pve_ver="$(pve_major)"
+  host="$(hostname -s 2>/dev/null || hostname 2>/dev/null || echo unknown)"
+  while :; do
+    ui_clear
+    ui_banner
+    ui_kv "主机" "$host"
+    ui_kv "PVE 版本" "${pve_ver}.x ($(debian_codename 2>/dev/null))"
+    ui_kv "内核" "$(uname -r)"
+    ui_kv "运行模式" "$( ((PT_DRY_RUN)) && echo '演练(dry-run)' || echo '正常' )"
+    menu_choice "主菜单" \
+      "1|软件源管理      $(module_desc sources)" \
+      "2|系统优化        $(module_desc optimize)" \
+      "3|硬件直通        $(module_desc passthrough)" \
+      "4|巡检与健康      $(module_desc health)" \
+      "5|网络管理        $(module_desc network)" \
+      "6|存储管理        $(module_desc storage)" \
+      "7|虚拟机/容器     $(module_desc guest)" \
+      "8|备份与恢复      $(module_desc backup)" \
+      "9|监控与告警      $(module_desc monitor)" \
+      "10|安全加固       $(module_desc security)" \
+      "11|系统维护      $(module_desc maintenance)" \
+      "12|性能工具      $(module_desc tools)" \
+      "13|配置与更新    $(module_desc config)"
+    case "$MENU_KEY" in
+      1) load_module sources && module_sources_menu ;;
+      2) load_module optimize && module_optimize_menu ;;
+      3) load_module passthrough && module_passthrough_menu ;;
+      4) load_module health && module_health_menu ;;
+      5) load_module network && module_network_menu ;;
+      6) load_module storage && module_storage_menu ;;
+      7) load_module guest && module_guest_menu ;;
+      8) load_module backup && module_backup_menu ;;
+      9) load_module monitor && module_monitor_menu ;;
+      10) load_module security && module_security_menu ;;
+      11) load_module maintenance && module_maintenance_menu ;;
+      12) load_module tools && module_tools_menu ;;
+      13) load_module config && module_config_menu ;;
+      q | Q) printf '\n再见。\n'; exit 0 ;;
+    esac
+  done
+}
+
+cmd_doctor() {
+  pt_init
+  local fail=0
+  ui_title "环境自检"
+  printf '%-22s %s\n' "pve-tools 版本" "$PT_VERSION"
+  printf '%-22s %s\n' "运行用户" "$(id -un 2>/dev/null) (uid=$(id -u))"
+  printf '%-22s %s\n' "PVE 版本" "$(pve_major).x"
+  printf '%-22s %s\n' "Debian" "$(debian_codename) ($(debian_version_id))"
+  printf '%-22s %s\n' "架构" "$(pve_arch)"
+  printf '%-22s %s\n' "内核" "$(uname -r)"
+  printf '%s\n' "----------------------------------------"
+  local c
+  for c in bash awk sed grep tar gzip curl wget systemctl apt-get pveversion qm pct pvesm pvesh zpool smartctl; do
+    if have "$c"; then printf '  [ok] %s\n' "$c"; else
+      printf '  [--] %s\n' "$c"
+      case "$c" in pveversion | qm | pct | pvesm | pvesh) fail=$((fail + 1)) ;; esac
+    fi
+  done
+  printf '%s\n' "----------------------------------------"
+  local d
+  for d in "$PT_SYSCONF" "$PT_LOGDIR" "$PT_BACKUPDIR"; do
+    if [ -w "$d" ] || mkdir -p "$d" 2>/dev/null; then printf '  [ok] 目录 %s\n' "$d"; else
+      printf '  [!!] 目录不可写 %s\n' "$d"
+      fail=$((fail + 1))
+    fi
+  done
+  printf '%s\n' "----------------------------------------"
+  printf '%-22s %s\n' "时间" "$(now)"
+  printf '%-22s %s\n' "时钟同步" "$(timedatectl show -p NTPSynchronized --value 2>/dev/null || echo unknown)"
+  printf '%-22s %s\n' "DNS 解析" "$(getent hosts deb.debian.org >/dev/null 2>&1 && echo ok || echo fail)"
+  printf '%-22s %s\n' "APT 锁" "$(fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 && echo busy || echo free)"
+  if ((fail > 0)); then
+    warn "自检发现 $fail 个问题"
+    return 1
+  fi
+  ok "环境自检通过"
+}
+
+cmd_modules() {
+  local m
+  for m in "${PT_MODULES[@]}"; do
+    printf '%-14s %s\n' "$m" "$(module_desc "$m")"
+  done
+}
+
+main() {
+  local -a args=()
+  local a
+  while (( $# )); do
+    a="$1"
+    shift
+    case "$a" in
+      -y | --yes) PT_ASSUME_YES=1 ;;
+      -n | --dry-run) PT_DRY_RUN=1 ;;
+      --json) PT_JSON=1 ;;
+      --no-color) PT_NO_COLOR=1 ;;
+      -v | --verbose) PT_VERBOSE=1 ;;
+      -q | --quiet) PT_QUIET=1 ;;
+      --offline) PT_OFFLINE=1 ;;
+      -h | --help) usage; return 0 ;;
+      -V | --version) printf '%s %s\n' "$PT_NAME" "$PT_VERSION"; return 0 ;;
+      --) args+=("$@"); break ;;
+      -*)
+        # 模块级参数（如 --path/--host）原样传递给模块；仅当尚无模块名时报错
+        if ((${#args[@]} == 0)); then
+          die "未知参数：$a（使用 --help 查看帮助）"
+        fi
+        args+=("$a")
+        ;;
+      *) args+=("$a") ;;
+    esac
+  done
+
+  # 颜色在 core 加载时已根据 stderr 是否终端确定，此处对强制关闭做兜底
+  if [ "$PT_NO_COLOR" = "1" ]; then
+    C_RESET="" C_BOLD="" C_DIM="" C_RED="" C_GREEN="" C_YELLOW=""
+    C_BLUE="" C_MAGENTA="" C_CYAN="" C_WHITE="" C_BG_RED=""
+  fi
+
+  local module="${args[0]:-}"
+  local action="${args[1]:-}"
+
+  case "$module" in
+    "") main_menu ;;
+    doctor) cmd_doctor ;;
+    modules | list-modules) cmd_modules ;;
+    help) usage ;;
+    version) printf '%s %s\n' "$PT_NAME" "$PT_VERSION" ;;
+    *)
+      if ! in_list "$module" "${PT_MODULES[@]}"; then
+        error "未知模块：$module"
+        cmd_modules >&2
+        return 2
+      fi
+      run_module "$module" "$action" "${args[@]:2}"
+      ;;
+  esac
+}
+
+main "$@"
