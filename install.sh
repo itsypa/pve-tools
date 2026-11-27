@@ -207,10 +207,14 @@ do_install() {
 
   msg "安装到 $DEST_DIR"
   install -d -m 755 "$DEST_DIR" "$DEST_DIR/lib" "$DEST_DIR/modules" "$BIN_DIR" "$CONF_DIR" || die "创建目录失败"
-  install -m 755 "$SRC_DIR/pve-tools" "$DEST_DIR/pve-tools"
-  install -m 644 "$SRC_DIR"/lib/*.sh "$DEST_DIR/lib/"
-  install -m 644 "$SRC_DIR"/modules/*.sh "$DEST_DIR/modules/"
-  [ -f "$SRC_DIR/install.sh" ] && install -m 755 "$SRC_DIR/install.sh" "$DEST_DIR/install.sh"
+  if [ "$SRC_DIR" = "$DEST_DIR" ]; then
+    msg "安装源与目标相同，跳过文件复制"
+  else
+    install -m 755 "$SRC_DIR/pve-tools" "$DEST_DIR/pve-tools"
+    install -m 644 "$SRC_DIR"/lib/*.sh "$DEST_DIR/lib/"
+    install -m 644 "$SRC_DIR"/modules/*.sh "$DEST_DIR/modules/"
+    [ -f "$SRC_DIR/install.sh" ] && install -m 755 "$SRC_DIR/install.sh" "$DEST_DIR/install.sh"
+  fi
 
   # 配置文件（保留已有）
   if [ ! -f "$CONF_DIR/config.conf" ] && [ -f "$SRC_DIR/config.example.conf" ]; then
