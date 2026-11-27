@@ -809,7 +809,11 @@ tools_arc() {
   if [ -n "$l2rate" ]; then
     ui_kv "L2 ARC" "$(human_bytes "${l2size:-0}") · 命中率 ${l2rate}%"
   fi
-  ui_note "命中率长期偏低（<90%）通常意味着 ARC 偏小或访问模式随机；可结合 arc_summary 进一步分析。"
+  if [ $((hits + misses)) -gt 0 ] 2>/dev/null; then
+    ui_note "命中率长期偏低（<90%）通常意味着 ARC 偏小或访问模式随机；可结合 arc_summary 进一步分析。"
+  else
+    ui_note "尚无 ARC 访问统计（系统可能未使用 ZFS，或刚启动且没有池活动）。"
+  fi
 }
 
 # ---------------------------------------------------------------------------

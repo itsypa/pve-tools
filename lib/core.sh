@@ -135,7 +135,13 @@ _log() {
 }
 
 info() { _log "INFO" "$C_CYAN" "[*] $*"; }
-ok() { _log "OK" "$C_GREEN" "[+] $*"; }
+ok() {
+  if ((PT_DRY_RUN)); then
+    _log "OK" "$C_YELLOW" "[dry-run] $*"
+  else
+    _log "OK" "$C_GREEN" "[+] $*"
+  fi
+}
 warn() { _log "WARN" "$C_YELLOW" "[!] $*"; }
 error() { _log "ERROR" "$C_RED" "[x] $*"; }
 debug() { _log "DEBUG" "$C_DIM" "[.] $*"; }
@@ -482,8 +488,20 @@ restore_file() {
   ok "已恢复 $path（来自 $dest）"
 }
 
+# 记录本次运行中“新建”的文件，恢复时按需删除
+_pt_record_created() {
+  local path="$1" dir
+  [ -n "$PT_RUN_ID" ] || PT_RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
+  dir="$PT_BACKUPDIR/$PT_RUN_ID"
+  mkdir -p "$dir" 2>/dev/null || return 0
+  # 即使本次只新建文件，也保留一个运行目录/清单，便于 restore 找到
+  [ -f "$dir/manifest.tsv" ] || : >"$dir/manifest.tsv" 2>/dev/null || true
+  printf '%s\n' "$path" >>"$dir/created.tsv" 2>/dev/null || true
+}
+
 write_file() {
-  local path="$1" content="$2" mode="${3:-}"
+  local path="$1" content="$2" mode="${3:-}" existed=0
+  [ -e "$path" ] && existed=1
   if [ -f "$path" ]; then
     # 用哨兵 x 保留末尾换行，避免 $() 去尾导致误判
     if [ "$(cat "$path" 2>/dev/null; printf 'x')" = "${content}x" ]; then
@@ -505,6 +523,9 @@ write_file() {
     return 1
   fi
   [ -n "$mode" ] && chmod "$mode" "$path" 2>/dev/null
+  if ((existed == 0)); then
+    _pt_record_created "$path"
+  fi
   ok "已写入 $path"
 }
 

@@ -94,16 +94,21 @@ passthrough_status() {
   if [ -f "$PT_VFIO_CONF" ]; then
     ui_kv "vfio 设备" "$(passthrough_vfio_ids)"
   fi
-  if ! passthrough_iommu_kernel_param; then
-    printf '\n  %s提示：执行 pve-tools passthrough enable 配置 IOMMU（需要重启）%s\n' "$C_YELLOW" "$C_RESET"
-  elif ! passthrough_iommu_enabled; then
+  if passthrough_iommu_enabled; then
+    if ! passthrough_iommu_kernel_param; then
+      printf '\n  %s提示：IOMMU 已由 BIOS/内核默认启用（分组可用），无需再添加内核参数%s\n' "$C_GREEN" "$C_RESET"
+    fi
+  elif passthrough_iommu_kernel_param; then
     printf '\n  %s提示：内核参数已启用但 IOMMU 未生效，请确认 BIOS 中 VT-d/AMD-Vi 已开启并重启%s\n' "$C_YELLOW" "$C_RESET"
+  else
+    printf '\n  %s提示：执行 pve-tools passthrough enable 配置 IOMMU（需要重启）%s\n' "$C_YELLOW" "$C_RESET"
   fi
 }
 
 passthrough_check() {
   passthrough_status
-  passthrough_iommu_enabled && passthrough_vfio_loaded
+  # vfio 模块按需加载；直通是否可用的关键是 IOMMU 分组已生效
+  passthrough_iommu_enabled
 }
 
 # ---------------------------------------------------------------------------

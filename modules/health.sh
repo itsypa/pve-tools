@@ -123,7 +123,7 @@ health_backup_dirs() {
 
 # 输出：最新备份距今天数|未备份或过期的 guest 数
 health_backup_age() {
-  local dirs today newest=0 d f name vmid age stale=0
+  local dirs today newest=-1 d f name vmid age stale=0
   today="$(date +%s)"
   dirs="$(health_backup_dirs)"
   local -a list=()
@@ -145,9 +145,11 @@ health_backup_age() {
   done
   local max_stale
   max_stale="$(health_threshold health_backup_max_days 14)"
-  for age in "${last[@]:-0}"; do
-    [ "$age" -gt "$newest" ] && newest="$age"
-  done
+  if ((${#last[@]} > 0)); then
+    for age in "${last[@]}"; do
+      [ "$age" -gt "$newest" ] && newest="$age"
+    done
+  fi
   # 未出现在备份中的 guest 数量
   local -a guest_ids=()
   local line

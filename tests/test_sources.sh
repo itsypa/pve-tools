@@ -135,4 +135,15 @@ test_ceph_release_detection() {
   assert_eq "reef" "$(sources_default_ceph_release)" "从 ceph --version 识别代号"
 }
 
+test_restore_removes_created_source_file() {
+  local dir="$PVE_TOOLS_ROOT/etc/apt/sources.list.d"
+  rm -f "$dir"/pve-no-subscription.*
+  PT_ASSUME_YES=1
+  sources_apply_pve tuna
+  local created
+  created="$(ls -1 "$dir"/pve-no-subscription.* 2>/dev/null | head -n1)"
+  assert_contains "$created" "pve-no-subscription" "换源创建了新文件"
+  sources_restore
+  assert_file_absent "$created" "restore 移除了本次新建文件"
+}
 test_main

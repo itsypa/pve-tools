@@ -253,7 +253,6 @@ backup_jobs_json() {
 }
 
 backup_jobs() {
-  backup_conf_init
   if ((PT_JSON)); then
     printf '{"jobs": '
     backup_jobs_json
@@ -282,7 +281,6 @@ backup_jobs() {
 backup_list() {
   local dir rows count=0 total=0
   dir="$(backup_dir)"
-  backup_conf_init
   rows="$(backup_files_rows)"
   read -r count total <<<"$(printf '%s\n' "$rows" | awk -F'\t' 'NF { n++; t += $2 } END { printf "%d %d\n", n, t }')"
 
@@ -551,6 +549,23 @@ backup_run() {
   ui_kv "guest 数量" "${#ids[@]}"
   ui_kv "guest 列表" "${ids[*]}"
 
+  # 数字目标先确认 guest 存在，避免 vzdump 执行到一半才失败
+  if ((!expand_all)); then
+    local -a present=()
+    for id in "${ids[@]}"; do
+      if qm status "$id" >/dev/null 2>&1 || pct status "$id" >/dev/null 2>&1; then
+        present+=("$id")
+      else
+        warn "guest ${id} 不存在，已跳过"
+      fi
+    done
+    ids=("${present[@]}")
+    if ((${#ids[@]} == 0)); then
+      error "没有可备份的 guest"
+      return 1
+    fi
+  fi
+
   local ok_n=0 fail_n=0
   local -a failed=()
   for id in "${ids[@]}"; do
@@ -565,6 +580,13 @@ backup_run() {
       warn "guest ${id} 备份失败，继续处理下一个"
     fi
   done
+
+  if ((PT_DRY_RUN)); then
+    ui_section "备份结果（演练）"
+    ui_kv "计划备份" "${#ids[@]} 台"
+    ui_note "未执行实际备份，以上仅为命令预览"
+    return 0
+  fi
 
   ui_section "备份结果"
   ui_kv "成功" "$ok_n"

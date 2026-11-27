@@ -231,10 +231,22 @@ maint_upgradable() {
 # ---------------------------------------------------------------------------
 # 内核管理
 # ---------------------------------------------------------------------------
+# 检测内核包前缀：PVE 9+ 使用 proxmox-kernel-*-signed，旧版使用 pve-kernel-*
+maint_kernel_prefix() {
+  if have dpkg-query && dpkg-query -W -f='${Package}\n' 'proxmox-kernel-*' 2>/dev/null |
+    grep -q '^proxmox-kernel-[0-9]'; then
+    printf 'proxmox-kernel'
+  else
+    printf 'pve-kernel'
+  fi
+}
+
 maint_kernel_versions() {
   have dpkg-query || return 0
-  dpkg-query -W -f='${Package}\n' 'pve-kernel-*-pve' 2>/dev/null |
-    sed 's/^pve-kernel-//' | grep -E '^[0-9].*-pve$' | sort -V | uniq
+  dpkg-query -W -f='${Package} ${Status}\n' 'pve-kernel-*' 'proxmox-kernel-*' 2>/dev/null |
+    awk '$NF == "installed" { print $1 }' |
+    sed -E 's/^(pve|proxmox)-kernel-//; s/-signed$//' |
+    grep -E '^[0-9].*-pve$' | sort -V | uniq
 }
 
 # 已安装的最新内核版本（最后一行）
@@ -264,9 +276,9 @@ maint_kernel_list() {
   fi
   ui_title "内核管理"
   ui_kv "当前运行" "$running"
-  ui_section "已安装的 PVE 内核（pve-kernel-*-pve）"
+  ui_section "已安装的 PVE 内核（pve-kernel / proxmox-kernel）"
   if [ -z "$(maint_kernel_versions)" ]; then
-    ui_note "未检测到 pve-kernel 包（非 PVE 内核或 dpkg-query 不可用）"
+    ui_note "未检测到 PVE 内核包（非 PVE 内核或 dpkg-query 不可用）"
   else
     {
       printf '内核版本\t状态\n'
@@ -283,32 +295,47 @@ maint_kernel_list() {
     warn "未找到 proxmox-boot-tool"
     ui_note "非 systemd-boot/EFI 方案（如 GRUB）请用 update-grub 与 /etc/default/grub 管理启动项"
   fi
-  ui_note "安装：pve-tools maintenance kernel install 6.8.12-4-pve"
-  ui_note "固定：pve-tools maintenance kernel pin 6.8.12-4-pve（需 proxmox-boot-tool）"
+  ui_note "安装：pve-tools maintenance kernel install <版本，如 6.8.12-4-pve>"
+  ui_note "固定：pve-tools maintenance kernel pin <版本>（需 proxmox-boot-tool）"
 }
 
 maint_kernel_install() {
-  local ver="${1:-}"
+  local ver="${1:-}" prefix cand pkg=""
   if [ -z "$ver" ]; then
     error "用法：pve-tools maintenance kernel install <版本，如 6.8.12-4-pve>"
-    ui_note "可查版本：apt-cache search '^pve-kernel-[0-9]' | sort -V | tail -n 10"
+    ui_note "可查版本：apt-cache search '^(pve|proxmox)-kernel-[0-9]' | sort -V | tail -n 10"
     return 2
   fi
-  ver="${ver#pve-kernel-}"
+  ver="${ver#pve-kernel-}"; ver="${ver#proxmox-kernel-}"; ver="${ver%-signed}"
   case "$ver" in
     *-pve) ;;
     *) warn "PVE 内核版本通常以 -pve 结尾（当前：$ver）" ;;
   esac
-  if have apt-cache && ! apt-cache show "pve-kernel-$ver" >/dev/null 2>&1; then
-    warn "软件源中未找到 pve-kernel-$ver（版本号有误或索引过期）"
-    ui_note "可用版本：apt-cache search '^pve-kernel-[0-9]' | sort -V | tail -n 10"
-    if ! confirm "仍然尝试安装？" n; then
+  prefix="$(maint_kernel_prefix)"
+  local -a cands
+  if [ "$prefix" = "proxmox-kernel" ]; then
+    cands=("proxmox-kernel-${ver}-signed" "proxmox-kernel-${ver}" "pve-kernel-${ver}")
+  else
+    cands=("pve-kernel-${ver}" "proxmox-kernel-${ver}-signed" "proxmox-kernel-${ver}")
+  fi
+  for cand in "${cands[@]}"; do
+    if have apt-cache; then
+      apt-cache show "$cand" >/dev/null 2>&1 || continue
+    fi
+    pkg="$cand"
+    break
+  done
+  if [ -z "$pkg" ]; then
+    warn "软件源中未找到 ${ver} 对应的内核包（版本号有误、索引过期或未配置 PVE 源）"
+    ui_note "可用版本：apt-cache search '^(pve|proxmox)-kernel-[0-9]' | sort -V | tail -n 10"
+    if ! confirm "仍然尝试安装 ${cands[0]}？" n; then
       info "已取消"
       return 0
     fi
+    pkg="${cands[0]}"
   fi
-  apt_install "pve-kernel-$ver" || {
-    error "pve-kernel-$ver 安装失败"
+  apt_install "$pkg" || {
+    error "$pkg 安装失败"
     return 1
   }
   if have proxmox-boot-tool; then
@@ -316,37 +343,53 @@ maint_kernel_install() {
   elif have update-grub; then
     run update-grub || warn "update-grub 失败，请手动执行"
   fi
-  ok "已安装 pve-kernel-$ver（重启后生效）"
-  audit "maintenance kernel install $ver"
+  ok "已安装 $pkg（重启后生效）"
+  audit "maintenance kernel install $ver pkg=$pkg"
 }
 
 maint_kernel_remove() {
-  local ver="${1:-}" cur
+  local ver="${1:-}" cur pkg="" cand hdr_pkg="" hdr_cand
   if [ -z "$ver" ]; then
     error "用法：pve-tools maintenance kernel remove <版本>"
     return 2
   fi
-  ver="${ver#pve-kernel-}"
+  ver="${ver#pve-kernel-}"; ver="${ver#proxmox-kernel-}"; ver="${ver%-signed}"
   cur="$(uname -r)"
   if [ "$ver" = "$cur" ]; then
     error "不能卸载正在运行的内核：$ver"
     return 1
   fi
   if ! maint_kernel_versions | grep -qxF "$ver"; then
-    error "未安装：pve-kernel-$ver"
+    error "未安装内核：$ver"
     return 1
   fi
-  if ! confirm "确认卸载 pve-kernel-$ver（当前运行 $cur）？" n; then
+  for cand in "proxmox-kernel-${ver}-signed" "proxmox-kernel-${ver}" "pve-kernel-${ver}"; do
+    if maint_pkg_installed "$cand"; then
+      pkg="$cand"
+      break
+    fi
+  done
+  if [ -z "$pkg" ]; then
+    error "找不到对应的内核包（已安装版本：$ver）"
+    return 1
+  fi
+  if ! confirm "确认卸载 $pkg（当前运行 $cur）？" n; then
     info "已取消"
     return 0
   fi
-  apt_remove "pve-kernel-$ver" || {
-    error "卸载 pve-kernel-$ver 失败"
+  apt_remove "$pkg" || {
+    error "$pkg 卸载失败"
     return 1
   }
-  if maint_pkg_installed "pve-headers-$ver"; then
-    if confirm "同时卸载匹配的内核头文件 pve-headers-$ver？" y; then
-      apt_remove "pve-headers-$ver" || warn "pve-headers-$ver 卸载失败"
+  for hdr_cand in "proxmox-headers-${ver}" "pve-headers-${ver}"; do
+    if maint_pkg_installed "$hdr_cand"; then
+      hdr_pkg="$hdr_cand"
+      break
+    fi
+  done
+  if [ -n "$hdr_pkg" ]; then
+    if confirm "同时卸载匹配的内核头文件 $hdr_pkg？" y; then
+      apt_remove "$hdr_pkg" || warn "$hdr_pkg 卸载失败"
     fi
   fi
   if have proxmox-boot-tool; then
@@ -354,8 +397,8 @@ maint_kernel_remove() {
   elif have update-grub; then
     run update-grub || warn "update-grub 失败"
   fi
-  ok "已卸载 pve-kernel-$ver"
-  audit "maintenance kernel remove $ver"
+  ok "已卸载 $pkg"
+  audit "maintenance kernel remove $ver pkg=$pkg"
 }
 
 maint_kernel_pin() {

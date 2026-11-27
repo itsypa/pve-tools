@@ -344,13 +344,15 @@ sec_scan() {
     if [ -z "$mode" ]; then
       sec_scan_add WARN "/etc/pve 权限" "无法读取权限"
     else
-      case "$mode" in
-        *[1-7])
-          sec_scan_add FAIL "/etc/pve 权限" "其他用户可访问（$mode $owner），应仅 root:www-data 750"
+      # PVE 默认 /etc/pve 为 755 root:www-data（私密内容在 /etc/pve/priv，700）；
+      # 只有“其他用户可写”才是高危，普通读/执行不应告警。
+      case "${mode: -1}" in
+        2 | 3 | 6 | 7)
+          sec_scan_add FAIL "/etc/pve 权限" "其他用户可写（$mode $owner），应移除 o+w"
           ;;
         *)
           if [ "${owner##*:}" = "www-data" ]; then
-            sec_scan_add PASS "/etc/pve 权限" "$mode $owner"
+            sec_scan_add PASS "/etc/pve 权限" "$mode $owner（PVE 默认）"
           else
             sec_scan_add WARN "/etc/pve 权限" "$mode $owner（预期 root:www-data）"
           fi

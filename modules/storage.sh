@@ -95,7 +95,8 @@ storage_rows() {
     NR == 1 { next }
     NF >= 3 {
       name = $1; type = $2; status = $3
-      total = $4 + 0; used = $5 + 0; avail = $6 + 0
+      # pvesm status 的容量列单位是 KiB（表头 Total (KiB)），换算为字节
+      total = ($4 + 0) * 1024; used = ($5 + 0) * 1024; avail = ($6 + 0) * 1024
       pct = $7
       gsub(/%/, "", pct)
       if (pct !~ /^[0-9]+$/) { pct = (total > 0) ? int(used * 100 / total) : 0 }
@@ -106,8 +107,8 @@ storage_rows() {
 # 解析 lsblk -P 的输出（键="值" 形式），便于处理含空格的 MODEL/SERIAL
 storage_lsblk_rows() {
   have lsblk || return 1
-  local line rest
-  local -A kv=()
+  local line rest nm
+  local -A kv=() seen=()
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     kv=()
@@ -117,7 +118,12 @@ storage_lsblk_rows() {
       rest="${BASH_REMATCH[3]}"
     done
     [ -n "${kv[NAME]:-}" ] || continue
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    # 同一设备可能因 thin-pool 层叠出现多次（pve-data），按名称去重
+    nm="${kv[NAME]}"
+    [ -n "${seen[$nm]:-}" ] && continue
+    seen[$nm]=1
+    # 用 ASCII 单元分隔符：空字段在 IFS 为空白（tab）时会被 read 合并丢失
+    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' \
       "${kv[NAME]:-}" "${kv[SIZE]:-}" "${kv[TYPE]:-}" "${kv[MODEL]:-}" \
       "${kv[SERIAL]:-}" "${kv[MOUNTPOINT]:-}" "${kv[ROTA]:-}"
   done < <(lsblk -P -o NAME,SIZE,TYPE,MODEL,SERIAL,MOUNTPOINT,ROTA 2>/dev/null)
@@ -266,7 +272,7 @@ storage_disks() {
   if ((PT_JSON)); then
     local first=1 name size type model serial mp rota
     printf '{"disks": ['
-    while IFS=$'\t' read -r name size type model serial mp rota; do
+    while IFS=$'\x1f' read -r name size type model serial mp rota; do
       [ -n "${name:-}" ] || continue
       ((first)) || printf ', '
       first=0
@@ -286,7 +292,7 @@ storage_disks() {
   {
     printf '设备\t大小\t类型\t型号\t序列号\t挂载点\t介质\n'
     local name size type model serial mp rota
-    while IFS=$'\t' read -r name size type model serial mp rota; do
+    while IFS=$'\x1f' read -r name size type model serial mp rota; do
       [ -n "${name:-}" ] || continue
       case "$type" in
         loop | rom | zram) continue ;;
@@ -367,7 +373,7 @@ storage_smart() {
   rows="$(storage_lsblk_rows)" || return 1
   local name size type model serial mp rota
   local -a devs=() models=()
-  while IFS=$'\t' read -r name size type model serial mp rota; do
+  while IFS=$'\x1f' read -r name size type model serial mp rota; do
     [ -n "${name:-}" ] || continue
     [ "$type" = "disk" ] || continue
     devs+=("$name")

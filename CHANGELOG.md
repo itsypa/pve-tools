@@ -30,6 +30,17 @@
 - **config**：配置读写（白名单）、路径、默认镜像、git 自更新、依赖检查、日志清理、卸载。
 - **安装与文档**：`install.sh`、`Makefile`（test/lint/dist）、README、架构文档、配置示例。
 
+### PVE 9 实机测试修复
+
+- 内核管理适配 PVE 9 的 `proxmox-kernel-*-signed` 包名（兼容旧版 `pve-kernel`），修复内核列表/重启检查/安装卸载。
+- `pvesm status` 容量列单位为 KiB，存储总量/可用量换算为字节，修正 1024 倍偏差。
+- `lsblk -P` 解析改用 ASCII 单元分隔符，修复空 MOUNTPOINT 字段被 `read` 合并导致的列错位；thin-pool 重复设备按名称去重。
+- `sources restore` 只恢复 `/etc/apt/sources.list*`，并删除本次运行新建的源文件（通过 `created.tsv` 跟踪），实现真正的一键回滚。
+- `--dry-run` 成功提示统一标注 `[dry-run]`；`backup run` 在演练时不再报告“成功”，并先校验 guest 是否存在。
+- `monitor status` 定时器状态不再重复输出；备份无记录时显示“无”而不是 `-1 天前`。
+- `security scan` 不再把 PVE 默认的 `/etc/pve 755 root:www-data` 误报为高危（仅世界可写才告警）。
+- `tools arc` 在无 ARC 访问时不再提示“命中率偏低”。
+
 ### 整体审查中的修复
 
 - 配置与状态分离：`cfg_*` 写 `config.conf`，`state_*` 写 `state.conf`，修复 `config set mirror` 与 `sources` 读取不一致的问题。

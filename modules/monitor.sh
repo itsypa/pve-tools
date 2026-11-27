@@ -814,7 +814,11 @@ monitor_check() {
       printf '内存\t%s%%\t%s%%\n' "$mem_pct" "$mem_w"
       printf '根分区\t%s%%\t%s%%\n' "$disk_pct" "$disk_w"
       printf '温度\t%s°C\t%s°C\n' "$temp" "$temp_w"
-      printf '备份\t%s 天前\t%s 天\n' "$bage" "$bdays"
+      if [ "$bage" -ge 0 ] 2>/dev/null; then
+        printf '备份\t%s 天前\t%s 天\n' "$bage" "$bdays"
+      else
+        printf '备份\t无记录\t%s 天\n' "$bdays"
+      fi
     } | print_table
     if ((${#MON_ALERTS[@]} == 0)); then
       ok "所有指标均在阈值内"
@@ -860,8 +864,10 @@ monitor_status() {
 
   local t_enabled="not-found" t_active="inactive"
   if systemd_available; then
-    t_enabled="$(systemctl is-enabled "$MON_TIMER" 2>/dev/null || echo 'not-found')"
-    t_active="$(systemctl is-active "$MON_TIMER" 2>/dev/null || echo 'inactive')"
+    t_enabled="$(systemctl is-enabled "$MON_TIMER" 2>/dev/null || true)"
+    [ -n "$t_enabled" ] || t_enabled="not-found"
+    t_active="$(systemctl is-active "$MON_TIMER" 2>/dev/null || true)"
+    [ -n "$t_active" ] || t_active="inactive"
   fi
 
   if ((PT_JSON)); then
@@ -894,7 +900,7 @@ monitor_status() {
   ui_section "配置文件"
   ui_kv "路径" "$MON_CONF"
   if [ -f "$MON_CONF" ]; then
-    ui_kv "状态" "存在（权限 $(stat -c '%a' "$MON_CONF" 2>/dev/null || echo '?'))"
+    ui_kv "状态" "存在（权限 $(stat -c '%a' "$MON_CONF" 2>/dev/null || echo '?')）"
   else
     ui_kv "状态" "尚未创建"
   fi

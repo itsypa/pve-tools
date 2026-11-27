@@ -369,8 +369,10 @@ sources_status() {
   printf '  %-12s %s\n' "PVE 源" "$pve_file"
   if [ -f "$pve_file" ]; then
     sources_file_summary "$pve_file" | sed 's/^/      /'
+  elif [ -f "$SOURCES_APT_DIR/pve-enterprise.list" ] || [ -f "$SOURCES_APT_DIR/pve-enterprise.sources" ]; then
+    printf '      %s未配置社区源（当前仅企业源，需要有效订阅）%s\n' "$C_YELLOW" "$C_RESET"
   else
-    printf '      %s未配置（可能使用企业源）%s\n' "$C_YELLOW" "$C_RESET"
+    printf '      %s未配置（无法接收 PVE 更新；可执行：pve-tools sources set <镜像>）%s\n' "$C_YELLOW" "$C_RESET"
   fi
   printf '  %-12s %s\n' "Debian 源" "$deb_file"
   if [ -f "$deb_file" ]; then
@@ -474,21 +476,61 @@ sources_set() {
 }
 
 sources_restore() {
-  local latest
-  latest="$(ls -1d "$PT_BACKUPDIR"/*/manifest.tsv 2>/dev/null | sort -r | head -n1)"
+  local latest="" m run_dir path dest apt_root src_glob
+  apt_root="$(pt_path /etc/apt)"
+  src_glob="$apt_root/sources.list"
+  # 只选择包含 apt 源变更的运行记录，避免误恢复配置/证书等其他变更
+  while IFS= read -r m; do
+    if grep -qF "$src_glob" "$m" 2>/dev/null; then
+      latest="$m"
+      break
+    fi
+    if [ -f "$(dirname "$m")/created.tsv" ] && grep -qF "$src_glob" "$(dirname "$m")/created.tsv" 2>/dev/null; then
+      latest="$m"
+      break
+    fi
+  done < <(ls -1d "$PT_BACKUPDIR"/*/manifest.tsv 2>/dev/null | sort -r)
   if [ -z "$latest" ]; then
-    error "没有可用的备份"
+    error "没有与软件源相关的备份"
     return 1
   fi
-  ui_section "最近一次变更备份"
-  awk -F'\t' '{printf "  %s  <-  %s\n", $2, $3}' "$latest"
+  run_dir="$(dirname "$latest")"
+  ui_section "最近一次软件源变更备份"
+  awk -F'\t' -v r="$src_glob" 'index($2, r) == 1 {printf "  %s  <-  %s\n", $2, $3}' "$latest"
+  if [ -f "$run_dir/created.tsv" ] && grep -qF "$src_glob" "$run_dir/created.tsv" 2>/dev/null; then
+    ui_note "以下新建文件将被移除："
+    grep -F "$src_glob" "$run_dir/created.tsv" | sed 's/^/  /'
+  fi
   if ! confirm "恢复这些文件？" n; then return 0; fi
-  local path
-  while IFS= read -r path; do
-    restore_file "$path" || true
-  done < <(awk -F'\t' '{print $2}' "$latest")
+
+  while IFS=$'\t' read -r _ path dest; do
+    [ -n "${path:-}" ] || continue
+    if [ ! -f "$dest" ]; then
+      warn "备份文件缺失，跳过：$path"
+      continue
+    fi
+    if [ -e "$path" ]; then backup_file "$path" >/dev/null 2>&1 || true; fi
+    if cp -a "$dest" "$path" 2>/dev/null; then
+      ok "已恢复 $path"
+    else
+      error "恢复失败：$path"
+    fi
+  done < <(awk -F'\t' -v r="$src_glob" 'index($2, r) == 1' "$latest")
+
+  # 删除本次运行新建的 apt 相关文件（如新写入的 pve-no-subscription.sources）
+  if [ -f "$run_dir/created.tsv" ]; then
+    while IFS= read -r path; do
+      case "$path" in
+        "$src_glob"*)
+          if [ -e "$path" ]; then
+            rm -f "$path" && ok "已移除新建文件 $path"
+          fi
+          ;;
+      esac
+    done <"$run_dir/created.tsv"
+  fi
   sources_apt_refresh || true
-  ok "已尝试恢复"
+  ok "软件源恢复完成"
 }
 
 sources_check() {

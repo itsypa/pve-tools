@@ -155,4 +155,15 @@ test_in_list() {
   assert_eq "1" "$?" "列表未命中"
 }
 
+test_write_file_records_created() {
+  local f="$PVE_TOOLS_ROOT/etc/created-only.conf"
+  rm -f "$f"
+  write_file "$f" "x
+"
+  local manifest created
+  manifest="$(ls -1d "$PVE_TOOLS_BACKUPDIR"/*/manifest.tsv 2>/dev/null | sort -r | head -n1)"
+  created="$(dirname "$manifest")/created.tsv"
+  assert_file_exists "$created" "新建文件记录"
+  assert_contains "$(cat "$created")" "$f" "created.tsv 包含路径"
+}
 test_main
